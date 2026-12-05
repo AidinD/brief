@@ -700,6 +700,79 @@ try {
     }
   });
 
+  /* ------------------------------------------------ the crypto gauge -- */
+
+  step('The Crypto Fear & Greed line');
+
+  // A brief written before the run stamps a reading has none, and the line has
+  // to say so rather than vanish. writeBrief() writes no gauges.
+  const gapLine = await page.text('.gauge');
+  const gapCount = await page.count('.gauge.unavailable');
+  check('a brief without a reading says unavailable rather than leaving the line out', () => {
+    if (gapCount !== 1 || !/Crypto Fear & Greed\s*Unavailable/.test(gapLine)) {
+      throw new Error(`expected one unavailable line, saw ${gapCount}: "${gapLine}"`);
+    }
+    if (/\d/.test(gapLine)) {
+      throw new Error(`an unavailable line must carry no number: "${gapLine}"`);
+    }
+  });
+
+  const utcMidnight = (() => {
+    const d = new Date();
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  })();
+  writeBrief(todayLocal(), {
+    gauges: {
+      cryptoFearGreed: {
+        value: 9,
+        classification: 'Extreme Fear',
+        at: utcMidnight,
+        previous: 6,
+        range: { low: 6, high: 19, days: 10 }
+      }
+    }
+  });
+  await page.waitFor("document.querySelector('.gauge.extreme') !== null", 'the reading to arrive');
+
+  const readingLine = await page.text('.gauge');
+  const readingPlace = await page.evaluate(`(() => {
+    const gauge = document.querySelector('.gauge');
+    const prev = gauge.previousElementSibling;
+    return JSON.stringify({ prev: prev && prev.textContent.trim(), inNeeds: gauge.closest('.item.needs') !== null });
+  })()`);
+  check('the reading shows the value, its label and the change, louder at an extreme', () => {
+    for (const part of ['Crypto Fear & Greed', '9', 'Extreme Fear', '6 yesterday, +3', '6 to 19 over 10 days']) {
+      if (!readingLine.includes(part)) {
+        throw new Error(`missing "${part}" in "${readingLine}"`);
+      }
+    }
+  });
+  check('and it sits first under "Worth knowing", never with what needs you', () => {
+    const place = JSON.parse(readingPlace);
+    if (place.prev !== 'Worth knowing' || place.inNeeds) {
+      throw new Error(`the line is in the wrong place: ${readingPlace}`);
+    }
+  });
+  check('and it says nothing about what to do with the number', () => {
+    if (/\b(buy|sell|signal|should|opportunity)\b/i.test(readingLine)) {
+      throw new Error(`the line carries advice: "${readingLine}"`);
+    }
+  });
+
+  writeBrief(todayLocal(), {
+    gauges: { cryptoFearGreed: { value: 50, classification: 'Neutral', at: utcMidnight, previous: 50, range: null } }
+  });
+  await page.waitFor("document.querySelector('.gauge') !== null && document.querySelector('.gauge.extreme') === null", 'a calm reading');
+  const calmLine = await page.text('.gauge');
+  check('a reading in the middle is drawn quietly', () => {
+    if (!/50\s*Neutral/.test(calmLine) || !calmLine.includes('unchanged from yesterday')) {
+      throw new Error(`unexpected calm line: "${calmLine}"`);
+    }
+  });
+
+  writeBrief(todayLocal());
+  await page.waitFor("document.querySelector('.gauge.unavailable') !== null", 'the line to go back to unavailable');
+
   /* ---------------------------------------------------------- behind -- */
 
   step('What you are behind on');

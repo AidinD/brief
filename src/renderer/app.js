@@ -90,6 +90,57 @@ function worldItem(item, needsYou) {
 }
 
 /**
+ * The Crypto Fear & Greed reading, as one line at the top of "Worth knowing".
+ *
+ * Market figures live in that column and nowhere else: a number asks for
+ * judgement, not action. The line says what the publisher says - the value, its
+ * own label, how it compares with yesterday and with the days fetched - and
+ * nothing about what to do with it.
+ *
+ * When there is no trustworthy reading the line still appears and says
+ * "unavailable", with why. A line that is sometimes simply missing teaches the
+ * reader that its absence means nothing, and a stale number reads exactly like
+ * a right one.
+ *
+ * Louder below 20 and above 80. Emphasis only: the words do not change.
+ *
+ * @param {any} gauge
+ */
+function gaugeLine(gauge) {
+  const name = '<span class="gauge-name">Crypto Fear &amp; Greed</span>';
+  if (!gauge || gauge.state !== 'ok') {
+    return `
+      <div class="gauge unavailable">
+        ${name}
+        <span class="gauge-label">Unavailable</span>
+        <span class="gauge-context">${esc(gauge?.reason ?? 'this brief was written without it')}</span>
+      </div>`;
+  }
+
+  const context = [];
+  if (typeof gauge.previous === 'number') {
+    const change = gauge.value - gauge.previous;
+    context.push(
+      change === 0
+        ? `unchanged from yesterday`
+        : `${gauge.previous} yesterday, ${change > 0 ? '+' : '−'}${Math.abs(change)}`
+    );
+  }
+  if (gauge.range) {
+    context.push(`${gauge.range.low} to ${gauge.range.high} over ${gauge.range.days} days`);
+  }
+
+  return `
+    <div class="gauge${gauge.extreme ? ' extreme' : ''}">
+      ${name}
+      <span class="gauge-value">${esc(gauge.value)}</span>
+      <span class="gauge-label">${esc(gauge.classification)}</span>
+      ${context.length > 0 ? `<span class="gauge-context">${esc(context.join(' · '))}</span>` : ''}
+      <button class="source" data-open="${esc(gauge.source)}">alternative.me</button>
+    </div>`;
+}
+
+/**
  * The principle, drawn from the library in Nib and shown last.
  *
  * Last on purpose. Everything above it is the day making demands; this is the
@@ -602,18 +653,13 @@ async function render() {
       ${
         worldEmpty
           ? '<p class="quiet">Nothing out there touched your work today.</p>'
-          : `
-            ${
-              world.needsYou.length > 0
-                ? `<h3 class="subhead">Needs you</h3>${world.needsYou.map((/** @type {any} */ i) => worldItem(i, true)).join('')}`
-                : '<h3 class="subhead">Needs you</h3><p class="quiet">Nothing.</p>'
-            }
-            ${
-              world.worthKnowing.length > 0
-                ? `<h3 class="subhead">Worth knowing</h3>${world.worthKnowing.map((/** @type {any} */ i) => worldItem(i, false)).join('')}`
-                : ''
-            }`
+          : world.needsYou.length > 0
+            ? `<h3 class="subhead">Needs you</h3>${world.needsYou.map((/** @type {any} */ i) => worldItem(i, true)).join('')}`
+            : '<h3 class="subhead">Needs you</h3><p class="quiet">Nothing.</p>'
       }
+      <h3 class="subhead">Worth knowing</h3>
+      ${gaugeLine(today.gauges?.cryptoFearGreed)}
+      ${world.worthKnowing.map((/** @type {any} */ i) => worldItem(i, false)).join('')}
     </section>
 
     <section class="section">

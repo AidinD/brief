@@ -33,6 +33,7 @@ import { MODELS } from '../domain/models.js';
 import { localDate } from '../domain/time.js';
 import { openStore } from '../storage/store.js';
 import { fetchAssignment, judgeAssignment } from './assignment.js';
+import { fetchCryptoFearGreed, stampGauge } from './gauges.js';
 
 /** @typedef {(stage: string, message: string) => void} Report */
 
@@ -219,6 +220,10 @@ export async function runMorning({ dataDir, jotDir, nibDir, repoDir, force = fal
     return { ok: false, reason };
   }
 
+  // Started now and awaited after the judge: it takes a second, the sessions
+  // take minutes, and it never rejects - a failure comes back as a gap.
+  const gauge = fetchCryptoFearGreed({ now });
+
   report('fetch', `starting on ${MODELS.fetch.id}`);
   const fetched = await session(MODELS.fetch.id, TOOLS.fetch, assignment, repoDir, report, 'fetch');
   if (!fetched.ok) {
@@ -243,6 +248,22 @@ export async function runMorning({ dataDir, jotDir, nibDir, repoDir, force = fal
   if (!judged.ok) {
     return { ok: false, reason: judged.reason };
   }
+
+  /*
+   * The reading goes in after the judge, by code, so the number on the page is
+   * the publisher's and not a model's copy of it. A gap is stamped too: the
+   * window says "unavailable" rather than leaving the line out.
+   */
+  const reading = await gauge;
+  const stamped = stampGauge(dataDir, reading, today);
+  report(
+    'gauge',
+    !stamped.ok
+      ? `not written: ${stamped.reason}`
+      : reading.state === 'ok'
+        ? `crypto fear & greed ${reading.value} (${reading.classification})`
+        : `crypto fear & greed unavailable: ${reading.reason}`
+  );
 
   const after = openStore({ dataDir }).read(today, now);
   if (after.missing) {

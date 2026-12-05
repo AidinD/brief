@@ -330,6 +330,63 @@ button {
   text-decoration-color: var(--accent);
 }
 
+/* ---------------------------------------------------------------- gauge -- */
+
+/*
+ * One market reading, on one line. It sits with the other market items and is
+ * drawn quieter than a story: it is a number to glance at, not a thing to read.
+ */
+.gauge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 0 12px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.gauge-name {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.gauge-value {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-context {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+/*
+ * Below 20 or above 80. Louder, never redder: the warn colour carries no word
+ * with it, and the accent rule is the needs-you rule, which a market figure must
+ * never wear.
+ */
+.gauge.extreme {
+  padding-left: 13px;
+  border-left: 2px solid var(--warn);
+  border-top-left-radius: 2px;
+}
+
+.gauge.extreme .gauge-value {
+  font-size: 20px;
+  color: var(--warn);
+}
+
+.gauge.unavailable .gauge-label {
+  font-style: italic;
+}
+
+.gauge + .item {
+  border-top: 1px solid var(--line-soft);
+}
+
 /* ----------------------------------------------------------------- week -- */
 
 /* The lead. One step up from body text, which is what makes it read as a lead. */

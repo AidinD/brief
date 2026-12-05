@@ -36,6 +36,8 @@ window is watching, and a plain write is visible half-finished.
   "confirm": [ { "id": "...", "kind": "decision", "text": "...", "why": "...", "evidence": "..." } ],
   "lesson": { "id": "note-...", "title": "...", "line": "...", "source": "...", "why": "..." },
   "learn": { "id": "git-worktrees", "title": "...", "line": "...", "why": "..." },
+  "gauges": { "cryptoFearGreed": { "value": 9, "classification": "Extreme Fear", "at": 1796428800000,
+                                   "previous": 6, "range": { "low": 6, "high": 19, "days": 10 } } },
   "provenance": { "fetch": "claude-haiku-4-5-20251001", "judge": "claude-sonnet-5" },
   "notes": ["Anything the generator wants to say about itself."]
 }
@@ -50,6 +52,7 @@ window is watching, and a plain write is visible half-finished.
 | `anchor` | no | What it attaches to: a Jot category, a duty, a person. Rendered as a small tag. |
 | `sources` | no | A source with no `url` is dropped; a link that goes nowhere is worse than no link. Only `http` and `https` open. |
 | `kind` | no | One of `decision`, `story`, `delegation`, `person`. Anything else is read as `decision` and reported. In practice write only the first two - the other two are what `behind` is for, and are still parsed so that an older brief still renders. |
+| `gauges` | **never from a generator** | Written by the morning run after the judge, from the publisher's API. See below. |
 | `provenance` | **yes in practice** | Which model produced each half. Absent counts as a failure and the window says so - see below. |
 
 Unknown fields are ignored. Missing sections read as empty. A file that is not
@@ -211,6 +214,29 @@ Repeats are avoided through `learned.jsonl`, one line per morning, the same
 mechanism as `lessons.jsonl` - except that nothing ever comes round again.
 The library of principles is a fixed set and rotates; topics are not, so a
 repeat means the generator did not look.
+
+**`gauges` is not yours to write.** It holds one reading, the Crypto Fear &
+Greed Index, and the morning run stamps it into `brief.json` after the judge
+has finished, straight from `api.alternative.me`. Whatever a generator put there
+is replaced. A number that passes through two models on its way to the page is
+a number nobody can vouch for, and this one is about money.
+
+| Field | Notes |
+| --- | --- |
+| `value` | Whole number, 0 to 100. |
+| `classification` | The publisher's own label: `Extreme Fear`, `Fear`, `Neutral`, `Greed` or `Extreme Greed`. Anything else is refused. |
+| `at` | The day the reading is for, epoch ms (the publisher stamps 00:00 UTC). Older than 36 hours against `generatedAt` is refused. |
+| `previous` | The value one day before `at`, or `null` when that day is missing - a gap is never called "yesterday". |
+| `range` | `{ low, high, days }` over the days fetched, or `null`. |
+
+When the run could not get a good reading it writes `{ "unavailable": "why" }`
+instead, and the window shows the line as unavailable with that reason. A brief
+with no `gauges` at all - one written by hand from `npm run plan` - shows the
+same; `npm run gauge` stamps today's brief after the fact. Any field that fails
+its check makes the whole line unavailable. Never a stale or partial number.
+
+The line sits first under "Worth knowing", because market figures never need
+you. It is drawn louder below 20 and above 80, and the words do not change.
 
 **The confirm section is the point of the whole app.** Candidate decisions worth
 logging and candidate stories worth keeping: things with nowhere else to live,

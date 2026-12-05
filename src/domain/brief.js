@@ -14,6 +14,7 @@
  * There is no unread count anywhere in this app, and no badge. Deliberately.
  */
 
+import { parseGauge } from './gauge.js';
 import { parseTopic } from './learn.js';
 
 /**
@@ -78,6 +79,7 @@ export const LIMITS = {
  * @property {Candidate[]} confirm
  * @property {Lesson | null} lesson One principle from the library, or nothing.
  * @property {import('./learn.js').Topic | null} learn One thing to learn, or nothing.
+ * @property {{ cryptoFearGreed: import('./gauge.js').Gauge }} [gauges] Copied from the publisher by the run, never by a model.
  * @property {{ fetch?: string, judge?: string }} [provenance] Which model produced which half.
  * @property {string[]} [notes] Anything the generator wants to say about itself.
  */
@@ -101,6 +103,7 @@ export function emptyBrief(date, now) {
     confirm: [],
     lesson: null,
     learn: null,
+    gauges: { cryptoFearGreed: parseGauge(undefined, now) },
     notes: []
   };
 }
@@ -325,10 +328,13 @@ export function parseBrief(raw, fallbackDate, now) {
     });
   }
 
+  const generatedAt = typeof input.generatedAt === 'number' ? input.generatedAt : now;
+  const gauges = input.gauges !== null && typeof input.gauges === 'object' ? input.gauges : {};
+
   const brief = {
     version: typeof input.version === 'number' ? input.version : 1,
     date: str(input.date) || fallbackDate,
-    generatedAt: typeof input.generatedAt === 'number' ? input.generatedAt : now,
+    generatedAt,
     world: {
       needsYou: worldItems(list(world.needsYou), 'needsYou'),
       worthKnowing: worldItems(list(world.worthKnowing), 'worthKnowing')
@@ -356,6 +362,11 @@ export function parseBrief(raw, fallbackDate, now) {
     // carries a button, and a button that opens nothing is worse than an absent
     // section - it teaches the reader that the bottom of the page is broken.
     learn: parseTopic(input.learn),
+    // One reading, by shape - an object, never a list, so it cannot grow into a
+    // ticker. Missing or malformed reads as unavailable and the window says so;
+    // it is never left out silently, because a line that is sometimes there
+    // teaches the reader that its absence means nothing.
+    gauges: { cryptoFearGreed: parseGauge(gauges.cryptoFearGreed, generatedAt) },
     // Kept exactly as written. A brief that records nothing must stay recording
     // nothing, so the window can say "there is no way to tell" rather than
     // inventing a reassuring default.

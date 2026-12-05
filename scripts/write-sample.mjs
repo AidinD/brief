@@ -124,6 +124,20 @@ const brief = {
     line: 'En worktree är ännu en arbetskatalog kopplad till samma .git-mapp, så två brancher kan vara utcheckade samtidigt utan att något stashas.',
     why: 'Två agenter i samma repo i veckan'
   },
+  // The morning run stamps this from the publisher after the judge; a generator
+  // never writes it. Shown here so the line can be looked at, at an extreme.
+  gauges: {
+    cryptoFearGreed: {
+      state: 'ok',
+      value: 9,
+      classification: 'Extreme Fear',
+      at: Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate()),
+      previous: 6,
+      range: { low: 6, high: 19, days: 10 },
+      extreme: true,
+      source: 'https://alternative.me/crypto/fear-and-greed-index/'
+    }
+  },
   notes: ['Sample brief. Written by scripts/write-sample.mjs, not by a model.']
 };
 

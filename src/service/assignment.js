@@ -90,6 +90,10 @@ Standing gauges and market levels, where an interest asks for one:
 - These are always "worth knowing", never "needs you". A number asks for
   judgement, not for action today, and a market figure in the needs-you column
   would be the app telling somebody to trade.
+- Do NOT search for the Crypto Fear & Greed Index (alternative.me). The run reads
+  it from its publisher by itself and puts the number on the page; a second copy
+  from a search would only be a chance for two numbers to disagree. Any other
+  gauge an interest names is still yours.
 
 world.json:
 {
@@ -156,6 +160,10 @@ The world section:
 - Do not infer what they do for a living. An interest in a platform is not
   evidence that they ship on it, and a "needs you" that needs somebody else costs
   more trust than a missed story.
+- Never write a story about the Crypto Fear & Greed Index, and never write a
+  "gauges" field. The run copies that reading from its publisher into the brief
+  after you finish, and the window draws it as its own line. If world.json
+  carries a candidate about it, leave it out.
 
 The behind section, which is where an overdue commitment goes:
 - A duty past its interval, or a person who has gone unspoken to, belongs HERE

@@ -1,6 +1,6 @@
 {
   "name": "brief",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "The morning surface: what the world did that you can act on, what your week was, and the few things that want confirming",
   "author": "Aidin",
   "license": "MIT",
@@ -22,7 +22,8 @@
     "prepare": "git config core.hooksPath .githooks",
     "plan": "node scripts/plan.mjs",
     "morning": "node scripts/morning.mjs",
-    "schedule": "node scripts/schedule.mjs"
+    "schedule": "node scripts/schedule.mjs",
+    "gauge": "node scripts/gauge.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

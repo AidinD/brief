@@ -145,6 +145,12 @@ assuming it is fine.
 **Brief renders, something else writes.** No scrapers, no scheduler, no network
 code in the app. If you are adding a fetch to `src/`, stop.
 
+There is exactly one exception, and it is on the writing side:
+`src/service/gauges.js` reads the Crypto Fear & Greed Index for the morning
+run, a keyless GET to a fixed URL that sends nothing. The window never calls it.
+It exists because a number copied by two models is a number nobody can vouch
+for. A second one is a decision for DECISIONS.md, not a pattern to follow.
+
 **The library belongs to the reader, and the app only quotes it.** The daily
 principle is a note in Nib tagged `Principle` - `Books` for the ones from a book,
 `Practice` for the ones written straight down. The generator reads every tagged

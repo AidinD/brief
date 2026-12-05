@@ -3,6 +3,57 @@
 Newest first. Each entry: the date, what was decided, what else was considered,
 and why this won.
 
+## 2026-12-05 - The Crypto Fear & Greed reading is copied by code, not by a model
+
+**Decided.** The morning run reads the Crypto Fear & Greed Index from
+`api.alternative.me` itself, validates it, and stamps it into `brief.json`
+after the judge. The window draws it as one line, first under "Worth knowing":
+the value, the publisher's label, the change since yesterday and the range over
+the ten days fetched. Below 20 or above 80 the line is drawn louder. When there
+is no trustworthy reading it says "unavailable" and why.
+
+**What went wrong.** The interest asking for the reading every day had been in
+the list since August. The fetch turned it into headlines like "Crypto Fear &
+Greed Index: standing gauge" with no number in them, and the judge reasonably
+dropped those. On 5 December the index was at 9, after ten days between 6 and
+19, and the page said nothing. The reader noticed it missing.
+
+**Why code and not a better prompt.** The value is one integer the publisher
+serves as JSON. Routing it through a search on Haiku and prose on Sonnet gives
+two chances to copy it wrong and no way to tell afterwards, in a line about
+money. A deterministic read is right or visibly absent; a model's copy is right
+or invisibly wrong.
+
+**Why this does not break "no network code in the app".** The rule exists so the
+window never becomes a scraper. This call is on the writing side, in
+`service/run.js`'s path, which lives in `src/` only because the packaged app
+ships `src/` and the "write today's" button has to reach it. The window never
+calls it. It is a keyless GET to a fixed URL with no body: nothing about the
+reader leaves, so it needs no entry in `outbound.json`. CLAUDE.md names it as
+the one exception, so a second one has to be decided here rather than copied.
+
+**Unavailable beats stale.** The response is a boundary and so is `brief.json`:
+both are checked with the same rules - whole numbers 0 to 100, one of the five
+labels, dates in order, the newest under 36 hours old. Any failure makes the
+whole line "unavailable", never a partial number. "Yesterday" is only said when
+the day before is actually in the series. And the line is never simply left
+out, because a line that is sometimes missing teaches the reader that its
+absence means nothing.
+
+**Still a fact, never a signal.** The words are the publisher's number and
+label and a comparison with recent days. The emphasis at the extremes is a
+border and a larger number, never a word; the needs-you accent is not used,
+because a market figure in that column is the app telling somebody to trade.
+
+**The page does not get longer.** One line, by shape - an object, not a list.
+The fetch is told not to search for this index and the judge not to write a
+story about it, so it replaces the story that used to try to carry it.
+
+**Rejected.** A second vendor call for the CNN index alongside it: it has no
+documented public API, and scraping a page is the thing the rule above forbids.
+It stays a search interest. Putting the number in the judge's input and letting
+it copy it across: still a model's copy.
+
 ## 2026-09-03 - A thing to learn each morning, with the long half in a second file
 
 **Decided.** One topic a day sits directly above the principle, the same size:

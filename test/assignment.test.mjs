@@ -223,3 +223,12 @@ test('the deep dive is written as values, and the article lands before the brief
   assert.match(prompt, /learned\.jsonl/, 'rotation has a file to read and append to')
   assert.match(prompt, /never repeat a topic that appears in it/i)
 })
+
+test('the crypto index is left to the run, so two copies of a number cannot disagree', () => {
+  // The run reads it from the publisher and stamps it after the judge. A model's
+  // copy beside it is a second number that can be wrong in a line about money.
+  assert.match(flat(), /do not search for the crypto fear & greed index/i)
+  const judge = judgeAssignment({ dataDir: scratch(), nibDir: scratch() }).replace(/\s+/g, ' ')
+  assert.match(judge, /never write a story about the crypto fear & greed index/i)
+  assert.match(judge, /never write a "gauges" field/i)
+})

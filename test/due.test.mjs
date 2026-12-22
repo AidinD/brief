@@ -5,41 +5,61 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { LIMITS, clamp, emptyBrief, parseBrief } from '../src/domain/brief.js'
-import { daysUntil, dueLabel, dueSoonForBrief, dueSoonFromJot, parseDueSoon } from '../src/domain/due.js'
-import { readDueSoon, stampDueSoon } from '../src/service/due.js'
+import {
+  assembleDueSoon,
+  candidatesFromCalendar,
+  candidatesFromJot,
+  candidatesFromSlack,
+  daysUntil,
+  dueLabel,
+  dueSoonForBrief,
+  labelDueSoon,
+  parseDueSoon
+} from '../src/domain/due.js'
+import { MODELS } from '../src/domain/models.js'
+import { reachAssignment } from '../src/service/assignment.js'
+import { REACH_TOOLS, gatherDueSoon, readJotCandidates, readReachAnswer, stampDueSoon } from '../src/service/due.js'
 
 /*
- * Due soon is read from a Jot board by code and drawn by the window, and the
- * promise is narrow: the cards that are late or about to be, never more than the
- * cap, and "unavailable" rather than a short list when the board cannot be read.
+ * "Due soon" merges three sources - Jot, the calendar, Slack - into one capped
+ * list, and the promises are narrow: the late and the imminent, never more than
+ * the cap, every source that could not be read said out loud, and nothing a
+ * colleague wrote anywhere near it.
  *
- * Everything here is an invented board in a temp folder. Nothing opens the real
- * Jot or the real Brief data directory.
+ * Everything here is an invented board, invented events and invented promises in
+ * a temp folder. Nothing opens the real Jot, the real Brief data directory, or a
+ * connector.
  */
 
 /** 22 December 2026, 07:00 local. */
 const NOW = new Date(2026, 11, 22, 7, 0).getTime()
 const TODAY = '2026-12-22'
 
-/** Jot stores a deadline as local midnight, in epoch milliseconds. */
-/** @param {number} month @param {number} day */
+/** Jot stores a deadline as local midnight, in epoch milliseconds. @param {number} month @param {number} day */
 const at = (month, day) => new Date(2026, month - 1, day).getTime()
 
 /** @param {string} text @param {unknown} deadline @param {object} [extra] */
-const card = (text, deadline, extra = {}) => ({
-  id: `id-${text}`,
-  text,
-  status: 'open',
-  categoryId: 'c1',
-  deadline,
-  ...extra
-})
+const card = (text, deadline, extra = {}) => ({ id: `id-${text}`, text, status: 'open', categoryId: 'c1', deadline, ...extra })
 
 /** @param {unknown[]} todos */
 const board = (todos) => ({ categories: [{ id: 'c1', name: 'Garden' }], todos })
 
+/** @param {import('../src/domain/due.js').Candidates} part */
+const items = (part) => (part.state === 'ok' ? part.items : [])
+
+/** An event as the reach session reports it, local time. @param {string} title @param {number} day @param {string} time */
+const event = (title, day, time, extra = {}) => ({
+  title,
+  start: `2026-12-${day}T${time}:00+01:00`,
+  end: `2026-12-${day}T23:00:00+01:00`,
+  calendar: 'Work',
+  ...extra
+})
+
+/* ------------------------------------------------------------------ jot -- */
+
 test('late cards and cards inside the window are in, later ones are not', () => {
-  const result = dueSoonFromJot(
+  const found = candidatesFromJot(
     board([
       card('late', at(12, 18)),
       card('today', at(12, 22)),
@@ -47,65 +67,192 @@ test('late cards and cards inside the window are in, later ones are not', () => 
       card('past the edge', at(12, 26)),
       card('next month', at(13, 30))
     ]),
-    NOW,
-    { limit: 5 }
+    NOW
   )
-  assert.equal(result.state, 'ok')
-  if (result.state !== 'ok') return
-  assert.deepEqual(result.items.map((i) => i.text), ['late', 'today', 'edge'])
-  assert.equal(result.more, 0)
+  assert.deepEqual(items(found).map((i) => i.text), ['late', 'today', 'edge'])
 })
 
 test('a done card is not a commitment, a review card still is', () => {
-  const result = dueSoonFromJot(
+  const found = candidatesFromJot(
     board([
       card('finished', at(12, 20), { status: 'done' }),
       card('awaiting a check', at(12, 21), { status: 'review' }),
       card('under way', at(12, 23), { status: 'in-progress' })
     ]),
-    NOW,
-    { limit: 5 }
+    NOW
   )
-  assert.equal(result.state, 'ok')
-  if (result.state !== 'ok') return
-  assert.deepEqual(result.items.map((i) => i.text), ['awaiting a check', 'under way'])
+  assert.deepEqual(items(found).map((i) => i.text), ['awaiting a check', 'under way'])
 })
 
 test('a card with no deadline, or one that is not a date, never shows up', () => {
-  const result = dueSoonFromJot(
+  const found = candidatesFromJot(
     board([card('no date', null), card('text date', '2026-12-23'), card('nan', Number.NaN), card('', at(12, 23))]),
-    NOW,
-    { limit: 5 }
+    NOW
   )
-  assert.equal(result.state, 'ok')
-  if (result.state !== 'ok') return
-  assert.deepEqual(result.items, [])
-})
-
-test('soonest first, ties broken by text, and the category is the anchor', () => {
-  const result = dueSoonFromJot(board([card('b', at(12, 24)), card('c', at(12, 20)), card('a', at(12, 24))]), NOW, { limit: 5 })
-  assert.equal(result.state, 'ok')
-  if (result.state !== 'ok') return
-  assert.deepEqual(result.items.map((i) => i.text), ['c', 'a', 'b'])
-  assert.equal(result.items[0].anchor, 'Garden')
-  assert.equal(result.items[0].source, 'jot')
-})
-
-test('over the cap the rest is counted, not listed', () => {
-  const many = Array.from({ length: 8 }, (_, index) => card(`card ${index}`, at(12, 23), {}))
-  const result = dueSoonFromJot(board(many), NOW, { limit: LIMITS.dueSoon })
-  assert.equal(result.state, 'ok')
-  if (result.state !== 'ok') return
-  assert.equal(result.items.length, LIMITS.dueSoon)
-  assert.equal(result.more, 3)
+  assert.deepEqual(items(found), [])
 })
 
 test('a board without todos is unavailable, not empty', () => {
   for (const bad of [null, 'text', {}, { todos: 'no' }]) {
-    const result = dueSoonFromJot(bad, NOW, { limit: 5 })
-    assert.equal(result.state, 'unavailable')
+    assert.equal(candidatesFromJot(bad, NOW).state, 'unavailable')
   }
 })
+
+test('reading the board never changes it, and a missing one is a stated gap', () => {
+  const jotDir = mkdtempSync(join(tmpdir(), 'brief-due-jot-'))
+  assert.equal(readJotCandidates(jotDir, NOW).state, 'unavailable')
+  const path = join(jotDir, 'todos.json')
+  writeFileSync(path, '{ not json', 'utf8')
+  assert.equal(readJotCandidates(jotDir, NOW).state, 'unavailable')
+  writeFileSync(path, JSON.stringify(board([card('late', at(12, 20))])), 'utf8')
+  const before = readFileSync(path)
+  assert.equal(readJotCandidates(jotDir, NOW).state, 'ok')
+  assert.deepEqual(readFileSync(path), before)
+})
+
+/* ------------------------------------------------------------- calendar -- */
+
+test('today and tomorrow are in, the day after is not, and an event that has ended is gone', () => {
+  const found = candidatesFromCalendar(
+    {
+      ok: true,
+      events: [
+        event('today later', 22, '11:30'),
+        event('tomorrow', 23, '09:00'),
+        event('day after', 24, '09:00'),
+        event('yesterday', 21, '09:00'),
+        { title: 'already over', start: '2026-12-22T05:00:00+01:00', end: '2026-12-22T06:00:00+01:00', calendar: 'Work' }
+      ]
+    },
+    NOW
+  )
+  assert.deepEqual(items(found).map((i) => i.text), ['today later', 'tomorrow'])
+  assert.equal(items(found)[0].time, '11:30')
+  assert.equal(items(found)[0].source, 'calendar')
+})
+
+test('an untitled event says nothing, and the same meeting on two calendars is one', () => {
+  const found = candidatesFromCalendar(
+    { ok: true, events: [event('', 22, '12:00'), event('standup', 22, '10:00'), event('standup', 22, '10:00', { calendar: 'Other' })] },
+    NOW
+  )
+  assert.deepEqual(items(found).map((i) => i.text), ['standup'])
+})
+
+test('an all-day event is kept as a date with no time', () => {
+  const found = candidatesFromCalendar({ ok: true, events: [{ title: 'Away', start: '2026-12-23', end: '2026-12-24', allDay: true }] }, NOW)
+  assert.equal(items(found)[0].due, '2026-12-23')
+  assert.equal(items(found)[0].time, undefined)
+})
+
+test('a calendar the session could not read, or answered badly about, is a gap', () => {
+  assert.equal(candidatesFromCalendar({ ok: false, reason: 'needs signing in' }, NOW).state, 'unavailable')
+  assert.equal(candidatesFromCalendar(undefined, NOW).state, 'unavailable')
+  assert.equal(candidatesFromCalendar({ ok: true }, NOW).state, 'unavailable')
+})
+
+/* ---------------------------------------------------------------- slack -- */
+
+test('a promise keeps the paraphrase, the place and the day, and is clipped', () => {
+  const found = candidatesFromSlack(
+    {
+      ok: true,
+      promises: [
+        { promise: 'Check the build', anchor: '#team', promised: '2026-12-21', by: '2026-12-23' },
+        { promise: 'x'.repeat(400), anchor: 'DM with Sam', promised: '2026-12-20', by: null }
+      ]
+    },
+    NOW
+  )
+  assert.equal(items(found).length, 2)
+  assert.equal(items(found)[0].due, '2026-12-23')
+  assert.equal(items(found)[1].due, undefined)
+  assert.ok(items(found)[1].text.length <= 160, 'a paraphrase that runs to a paragraph is a quotation')
+})
+
+test('a promise from the future or from long ago is not this week\'s', () => {
+  const found = candidatesFromSlack(
+    {
+      ok: true,
+      promises: [
+        { promise: 'from tomorrow', anchor: '#a', promised: '2026-12-23', by: null },
+        { promise: 'from a month ago', anchor: '#a', promised: '2026-11-20', by: null },
+        { promise: 'badly dated', anchor: '#a', promised: '22/12', by: null }
+      ]
+    },
+    NOW
+  )
+  assert.deepEqual(items(found), [])
+})
+
+test('Slack that could not be read is a gap with its reason', () => {
+  const found = candidatesFromSlack({ ok: false, reason: 'the connector needs signing in' }, NOW)
+  assert.deepEqual(found, { state: 'unavailable', reason: 'the connector needs signing in' })
+})
+
+/* -------------------------------------------------------------- merging -- */
+
+/** @param {string} text @param {number} month @param {number} day */
+const jotItem = (text, month, day) => items(candidatesFromJot(board([card(text, at(month, day))]), NOW))[0]
+
+test('soonest first across sources, ties by time then by source', () => {
+  const jot = candidatesFromJot(board([card('card today', at(12, 22))]), NOW)
+  const calendar = candidatesFromCalendar({ ok: true, events: [event('late meeting', 22, '15:00'), event('early meeting', 22, '09:00')] }, NOW)
+  const slack = candidatesFromSlack({ ok: true, promises: [{ promise: 'undated promise', anchor: '#a', promised: '2026-12-21' }] }, NOW)
+  const merged = assembleDueSoon({ jot, calendar, slack }, { now: NOW, limit: 5 })
+  assert.equal(merged.state, 'ok')
+  if (merged.state !== 'ok') return
+  assert.deepEqual(merged.items.map((i) => i.text), ['card today', 'undated promise', 'early meeting', 'late meeting'])
+})
+
+test('over the cap the rest is counted, not listed', () => {
+  const many = Array.from({ length: 8 }, (_, index) => card(`card ${index}`, at(12, 23)))
+  const merged = assembleDueSoon({ jot: candidatesFromJot(board(many), NOW) }, { now: NOW, limit: LIMITS.dueSoon })
+  assert.equal(merged.state === 'ok' ? merged.items.length : -1, LIMITS.dueSoon)
+  assert.equal(merged.state === 'ok' ? merged.more : -1, 3)
+})
+
+test('a pile of overdue cards cannot crowd the calendar and Slack off the page', () => {
+  const jot = candidatesFromJot(
+    board([card('a', at(9, 1)), card('b', at(12, 1)), card('c', at(12, 2)), card('d', at(12, 3)), card('e', at(12, 4))]),
+    NOW
+  )
+  const calendar = candidatesFromCalendar({ ok: true, events: [event('meeting', 22, '10:00')] }, NOW)
+  const slack = candidatesFromSlack({ ok: true, promises: [{ promise: 'a promise', anchor: '#a', promised: '2026-12-21' }] }, NOW)
+  const merged = assembleDueSoon({ jot, calendar, slack }, { now: NOW, limit: 5 })
+  assert.equal(merged.state, 'ok')
+  if (merged.state !== 'ok') return
+  assert.equal(merged.items.length, 5)
+  assert.deepEqual([...new Set(merged.items.map((i) => i.source))].sort(), ['calendar', 'jot', 'slack'])
+  assert.equal(merged.more, 2)
+  assert.equal(merged.items[0].text, 'a', 'the order is still soonest first')
+})
+
+test('a source with nothing to show does not take a seat from anyone', () => {
+  const jot = candidatesFromJot(board([card('a', at(12, 20)), card('b', at(12, 21))]), NOW)
+  const merged = assembleDueSoon({ jot, calendar: { state: 'ok', items: [] } }, { now: NOW, limit: 2 })
+  assert.equal(merged.state === 'ok' ? merged.items.length : -1, 2)
+})
+
+test('a source that failed is a gap beside the list, and all of them failing is unavailable', () => {
+  const jot = candidatesFromJot(board([card('late', at(12, 20))]), NOW)
+  const merged = assembleDueSoon(
+    { jot, calendar: { state: 'unavailable', reason: 'timed out' }, slack: { state: 'unavailable', reason: 'timed out' } },
+    { now: NOW, limit: 5 }
+  )
+  assert.equal(merged.state, 'ok')
+  if (merged.state !== 'ok') return
+  assert.deepEqual(merged.gaps, [
+    { source: 'calendar', reason: 'timed out' },
+    { source: 'slack', reason: 'timed out' }
+  ])
+
+  const dead = assembleDueSoon({ jot: { state: 'unavailable', reason: 'no board' } }, { now: NOW, limit: 5 })
+  assert.equal(dead.state, 'unavailable')
+  assert.equal(assembleDueSoon({}, { now: NOW, limit: 5 }).state, 'unavailable', 'nothing attempted is not nothing due')
+})
+
+/* ----------------------------------------------------------- the window -- */
 
 test('the words for how far off it is', () => {
   assert.equal(dueLabel('2026-12-19', TODAY), 'Overdue 3 days')
@@ -121,30 +268,42 @@ test('day counts do not drift over a daylight-saving change', () => {
 })
 
 test('what the run writes reads back the same, with the words added', () => {
-  const found = dueSoonFromJot(board([card('late', at(12, 20)), card('soon', at(12, 24))]), NOW, { limit: 5 })
-  const written = JSON.parse(JSON.stringify(dueSoonForBrief(found)))
+  const merged = assembleDueSoon(
+    {
+      jot: candidatesFromJot(board([card('late', at(12, 20))]), NOW),
+      calendar: candidatesFromCalendar({ ok: true, events: [event('standup', 23, '09:30')] }, NOW),
+      slack: candidatesFromSlack({ ok: true, promises: [{ promise: 'Reply to Sam', anchor: 'DM with Sam', promised: '2026-12-20' }] }, NOW)
+    },
+    { now: NOW, limit: 5, ran: 'claude-sonnet-5' }
+  )
+  const written = JSON.parse(JSON.stringify(dueSoonForBrief(merged)))
   const { brief } = parseBrief({ date: TODAY, dueSoon: written }, TODAY, NOW)
   const section = brief.dueSoon
   assert.equal(section?.state, 'ok')
   if (section?.state !== 'ok') return
   assert.deepEqual(section.items.map((i) => [i.text, i.label, i.overdue]), [
     ['late', 'Overdue 2 days', true],
-    ['soon', 'In 2 days', false]
+    ['Reply to Sam', 'Promised 2 days ago', false],
+    ['standup', 'Tomorrow 09:30', false]
   ])
+  assert.equal(section.ran, 'claude-sonnet-5')
 })
 
 test('a brief with no section, or a broken one, is unavailable and says why', () => {
   assert.deepEqual(parseDueSoon(undefined), { state: 'unavailable', reason: 'this brief was written without it' })
   assert.deepEqual(parseDueSoon({ unavailable: 'no board' }), { state: 'unavailable', reason: 'no board' })
   assert.equal(parseDueSoon({ items: 'nope' }).state, 'unavailable')
-  const oneBad = { items: [{ text: 'fine', due: TODAY, source: 'jot' }, { text: 'bad date', due: '2026-02-31', source: 'jot' }] }
-  assert.equal(parseDueSoon(oneBad).state, 'unavailable')
+  const jotBad = { items: [{ text: 'fine', due: TODAY, source: 'jot' }, { text: 'bad date', due: '2026-02-31', source: 'jot' }] }
+  assert.equal(parseDueSoon(jotBad).state, 'unavailable')
   assert.equal(parseDueSoon({ items: [{ text: 'x', due: TODAY, source: 'carrier pigeon' }] }).state, 'unavailable')
+  assert.equal(parseDueSoon({ items: [{ text: 'no date', source: 'jot' }] }).state, 'unavailable', 'a card needs its deadline')
+  assert.equal(parseDueSoon({ items: [{ text: 'no day promised', source: 'slack' }] }).state, 'unavailable', 'a promise needs its day')
+  assert.equal(parseDueSoon({ items: [{ text: 'bad time', due: TODAY, time: '25:99', source: 'calendar' }] }).state, 'unavailable')
 })
 
 test('a hand-written section over the cap is clamped and the drop is reported', () => {
-  const items = Array.from({ length: 7 }, (_, i) => ({ text: `t${i}`, due: TODAY, source: 'jot' }))
-  const { brief } = parseBrief({ date: TODAY, dueSoon: { items } }, TODAY, NOW)
+  const list = Array.from({ length: 7 }, (_, i) => ({ text: `t${i}`, due: TODAY, source: 'jot' }))
+  const { brief } = parseBrief({ date: TODAY, dueSoon: { items: list } }, TODAY, NOW)
   const { brief: cut, dropped } = clamp(brief)
   const kept = cut.dueSoon?.state === 'ok' ? cut.dueSoon.items.length : -1
   assert.equal(kept, LIMITS.dueSoon)
@@ -155,34 +314,83 @@ test('an empty brief says unavailable rather than nothing due', () => {
   assert.equal(emptyBrief(TODAY, NOW).dueSoon?.state, 'unavailable')
 })
 
-test('reading the board never changes it', () => {
-  const jotDir = mkdtempSync(join(tmpdir(), 'brief-due-jot-'))
-  const path = join(jotDir, 'todos.json')
-  writeFileSync(path, JSON.stringify(board([card('late', at(12, 20))])), 'utf8')
-  const before = readFileSync(path)
-  const result = readDueSoon(jotDir, NOW)
-  assert.equal(result.state, 'ok')
-  assert.deepEqual(readFileSync(path), before)
+test('labels are measured against the brief\'s own day', () => {
+  const merged = assembleDueSoon({ jot: candidatesFromJot(board([card('x', at(12, 23))]), NOW) }, { now: NOW, limit: 5 })
+  const later = labelDueSoon(merged, '2026-12-24')
+  assert.equal(later.state === 'ok' ? later.items[0].label : '', 'Overdue 1 day')
 })
 
-test('a missing or unreadable board is a stated gap', () => {
-  const jotDir = mkdtempSync(join(tmpdir(), 'brief-due-jot-'))
-  assert.equal(readDueSoon(jotDir, NOW).state, 'unavailable')
-  writeFileSync(join(jotDir, 'todos.json'), '{ not json', 'utf8')
-  assert.equal(readDueSoon(jotDir, NOW).state, 'unavailable')
+/* ----------------------------------------------------------- the session -- */
+
+test('the session is allowed to read, and to do nothing else', () => {
+  // Every tool it may call, by full name. A pattern here would be a wildcard in
+  // the allowlist, and the write tools live in the same two connectors.
+  const writes = /send|create|update|delete|schedule|add_|post|react|upload|complete|respond|write|bash|edit|powershell/i
+  assert.deepEqual(REACH_TOOLS.filter((tool) => writes.test(tool)), [])
+  assert.ok(REACH_TOOLS.includes('ToolSearch'), 'both connectors are deferred tools and need it to be found')
+  assert.ok(REACH_TOOLS.every((tool) => tool === 'ToolSearch' || /^mcp__claude_ai_(Google_Calendar|Slack)__/.test(tool)))
 })
+
+test('never the largest model on a reading job', () => {
+  assert.equal(/opus|fable/.test(MODELS.reach.id), false)
+})
+
+test('the session is told to read only, to paraphrase, and never to quote a colleague', () => {
+  const asked = reachAssignment({ now: NOW }).replace(/\s+/g, ' ')
+  assert.match(asked, /may only read/i)
+  assert.match(asked, /never quote anyone/i)
+  assert.match(asked, /colleague/i)
+  assert.match(asked, /from:<@THEIR_ID> after:2026-12-15/)
+  assert.match(asked, /if you cannot tell whether it is closed, treat it as open|When you cannot tell whether it is closed, treat it as OPEN/i)
+  assert.match(asked, /2026-12-22T00:00:00/)
+  assert.match(asked, /2026-12-24T00:00:00/)
+})
+
+test('what the session printed is read whether or not it wrapped it in words', () => {
+  const answer = { calendar: { ok: true, events: [] } }
+  assert.deepEqual(readReachAnswer(JSON.stringify(answer)), { ok: true, answer })
+  assert.deepEqual(readReachAnswer('Here you go:\n```json\n' + JSON.stringify(answer) + '\n```\n'), { ok: true, answer })
+  assert.equal(readReachAnswer('I could not do that.').ok, false)
+  assert.equal(readReachAnswer('{ not: json }').ok, false)
+})
+
+test('Jot alone is gathered without starting a session', async () => {
+  const jotDir = mkdtempSync(join(tmpdir(), 'brief-due-jot-'))
+  writeFileSync(join(jotDir, 'todos.json'), JSON.stringify(board([card('late', at(12, 20))])), 'utf8')
+  /** @type {string[]} */
+  const said = []
+  const gathered = await gatherDueSoon({ jotDir, repoDir: jotDir, now: NOW, report: (stage) => said.push(stage), reach: false })
+  assert.equal(gathered.state, 'ok')
+  assert.deepEqual(said, [], 'no session means nothing to report')
+})
+
+/* -------------------------------------------------------------- stamping -- */
 
 test('stamping writes into today\'s brief and refuses another day\'s', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'brief-due-data-'))
   const path = join(dataDir, 'brief.json')
   writeFileSync(path, JSON.stringify({ date: TODAY, world: { needsYou: [], worthKnowing: [] } }), 'utf8')
-  const found = dueSoonFromJot(board([card('late', at(12, 20))]), NOW, { limit: 5 })
+  const merged = assembleDueSoon({ jot: candidatesFromJot(board([card('late', at(12, 20))]), NOW) }, { now: NOW, limit: 5 })
 
-  assert.deepEqual(stampDueSoon(dataDir, found, TODAY), { ok: true })
+  assert.deepEqual(stampDueSoon(dataDir, merged, TODAY), { ok: true })
   const written = JSON.parse(readFileSync(path, 'utf8'))
   assert.equal(written.dueSoon.items[0].text, 'late')
   assert.deepEqual(written.world, { needsYou: [], worthKnowing: [] })
+  assert.equal(stampDueSoon(dataDir, merged, '2026-12-23').ok, false)
+})
 
-  const refused = stampDueSoon(dataDir, found, '2026-12-23')
-  assert.equal(refused.ok, false)
+test('nothing in the helpers reaches for the real Jot or the real brief', () => {
+  assert.equal(jotItem('x', 12, 22).source, 'jot')
+  const source = readFileSync(new URL('../src/service/due.js', import.meta.url), 'utf8')
+  assert.equal(/D:[\\/]+Dropbox/i.test(source), false)
+})
+
+test('a session whose run has already ended is never started', async () => {
+  const { session } = await import('../src/service/session.js')
+  const ended = new AbortController()
+  ended.abort()
+  // If this started a real session the test would hang or spend one; it must
+  // come back at once, without spawning anything.
+  const result = await session('claude-haiku-4-5-20251001', [], 'say nothing', tmpdir(), () => {}, 'reach', { signal: ended.signal })
+  assert.equal(result.ok, false)
 })

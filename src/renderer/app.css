@@ -1114,3 +1114,10 @@ button {
   font-size: 12px;
   color: var(--text-faint);
 }
+
+.due-gap {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--text-faint);
+}

@@ -36,8 +36,10 @@ window is watching, and a plain write is visible half-finished.
   "confirm": [ { "id": "...", "kind": "decision", "text": "...", "why": "...", "evidence": "..." } ],
   "lesson": { "id": "note-...", "title": "...", "line": "...", "source": "...", "why": "..." },
   "learn": { "id": "git-worktrees", "title": "...", "line": "...", "why": "..." },
-  "dueSoon": { "items": [ { "id": "jot:...", "text": "...", "due": "2026-12-24", "source": "jot", "anchor": "Work", "status": "open" } ],
-               "more": 2, "withinDays": 3 },
+  "dueSoon": { "items": [ { "id": "jot:...", "text": "...", "due": "2026-12-24", "source": "jot", "anchor": "Work", "status": "open" },
+                 { "id": "calendar:...", "text": "...", "due": "2026-12-23", "time": "09:30", "source": "calendar", "anchor": "Work" },
+                 { "id": "slack:...", "text": "...", "promised": "2026-12-21", "source": "slack", "anchor": "#team" } ],
+               "more": 2, "withinDays": 3, "gaps": [], "ran": "claude-sonnet-5" },
   "gauges": { "cryptoFearGreed": { "value": 9, "classification": "Extreme Fear", "at": 1796428800000,
                                    "previous": 6, "range": { "low": 6, "high": 19, "days": 10 } } },
   "provenance": { "fetch": "claude-haiku-4-5-20251001", "judge": "claude-sonnet-5" },
@@ -54,7 +56,7 @@ window is watching, and a plain write is visible half-finished.
 | `anchor` | no | What it attaches to: a Jot category, a duty, a person. Rendered as a small tag. |
 | `sources` | no | A source with no `url` is dropped; a link that goes nowhere is worse than no link. Only `http` and `https` open. |
 | `kind` | no | One of `decision`, `story`, `delegation`, `person`. Anything else is read as `decision` and reported. In practice write only the first two - the other two are what `behind` is for, and are still parsed so that an older brief still renders. |
-| `dueSoon` | **never from a generator** | Written by the morning run after the judge, from Jot's board. See below. |
+| `dueSoon` | **never from a generator** | Written by the morning run after the judge, from Jot, the calendar and Slack. See below. |
 | `gauges` | **never from a generator** | Written by the morning run after the judge, from the publisher's API. See below. |
 | `provenance` | **yes in practice** | Which model produced each half. Absent counts as a failure and the window says so - see below. |
 
@@ -68,7 +70,7 @@ valid JSON leaves the previous brief on screen and warns.
 | `world.needsYou` | 5 |
 | `world.worthKnowing` | 7 |
 | `behind` | 3 |
-| `dueSoon.items` | 5, and the rest are only counted in `more` |
+| `dueSoon.items` | 5 across all sources, and the rest are only counted in `more` |
 | `lesson` | 1, by shape - it is an object, not a list |
 | `learn` | 1, same way |
 | `week.moments` | 6 |
@@ -219,32 +221,54 @@ mechanism as `lessons.jsonl` - except that nothing ever comes round again.
 The library of principles is a fixed set and rotates; topics are not, so a
 repeat means the generator did not look.
 
-**`dueSoon` is not yours to write either.** It is what runs out soon on the
-reader's own Jot board: cards that are not done and whose deadline has passed or
-falls within three days. The morning run reads `todos.json` from `JOT_DATA_DIR`
-(read-only) after the judge and stamps the section into `brief.json`, so no model
-ever sees the board. Whatever a generator put there is replaced.
+**`dueSoon` is not yours to write either.** It is what comes up soon in the
+reader's own commitments, from three places: Jot cards that are not done and whose
+deadline has passed or falls within three days; events on their calendars today
+and tomorrow; and things they said in Slack that they would do and have not
+visibly done. The morning run gathers all three after the judge and stamps the
+section into `brief.json`. Whatever a generator put there is replaced.
+
+Jot is read by code, from `todos.json` in `JOT_DATA_DIR`, read-only. The calendar
+and Slack are read by a third headless session that holds read tools only, by
+their full names, and answers by printing JSON rather than writing a file - so
+nothing it read in Slack exists anywhere but here. No model ever sees the Jot
+board.
 
 | Field | Notes |
 | --- | --- |
-| `items[].text` | The card's own text, as written. |
-| `items[].due` | `YYYY-MM-DD`, local. Must be a real date. |
-| `items[].source` | `jot`, `calendar` or `slack`. Only `jot` is written today; the others are reserved for a connector-backed step. |
-| `items[].anchor` | The Jot category. Optional. |
-| `items[].status` | The card's status: `open`, `in-progress` or `review`. `done` never appears. |
-| `more` | How many due cards did not fit under the cap of five. The window says "+N more in Jot". |
-| `withinDays` | How far ahead "soon" reached. 3 today. |
+| `items[].text` | A card as written; an event's title; for Slack, the session's paraphrase of the promise, at most 160 characters. Never a quotation, and never anything a colleague said. |
+| `items[].source` | `jot`, `calendar` or `slack`. |
+| `items[].due` | `YYYY-MM-DD`, local. Required for Jot and calendar. For Slack only when the promise named a day. |
+| `items[].time` | `HH:MM` local, for a calendar event that has a time. |
+| `items[].promised` | `YYYY-MM-DD` the promise was made. Required for Slack. |
+| `items[].anchor` | The Jot category, the calendar's name, or where in Slack: `#channel`, `DM with <first name>`, `Group chat`. |
+| `items[].status` | A Jot card's status: `open`, `in-progress` or `review`. `done` never appears. |
+| `more` | How many did not fit under the cap of five. The window says "+N more". |
+| `withinDays` | How far ahead a Jot deadline reached. 3 today. |
+| `gaps` | `[{ source, reason }]` for each source that could not be read. Drawn beside the list. |
+| `ran` | The model the reach session says it ran as. The window warns if it is the wrong tier. |
 
 Soonest first, which means most overdue first. A card in `review` still counts:
 it is finished work waiting for its owner to check it, which is a promise still
-standing. When the board could not be read the run writes
-`{ "unavailable": "why" }`, and a brief with no `dueSoon` at all shows the same.
-The words ("Overdue 2 days", "Tomorrow") are derived on read from the brief's own
-date and never stored. The section is always drawn - "nothing due" and "could not
-read the board" must look different - and is not counted in "N things need you":
-a deadline is something the reader already knows about. `npm run due` stamps it
-into today's brief after the fact, and `npm run due -- --print` shows what it
-would say without writing anything.
+standing. An undated Slack promise is open now and sorts as today. After the cut
+each source that has something but nothing shown takes the last place held by a
+source with more than one, so a few cards four months late cannot hide the
+calendar and Slack entirely - the order stays soonest-first and only who is on
+the list changes.
+
+A Slack promise is the reader's own message committing themselves to something
+("jag kollar", "I'll get back to you"), from the last seven days, with no later
+message of theirs in the same place that delivers or answers it. When the session
+cannot tell, it counts as open: a line too many beats a miss.
+
+When every source failed the run writes `{ "unavailable": "why" }`, and a brief
+with no `dueSoon` at all shows the same. The words ("Overdue 2 days", "Tomorrow
+09:00", "Promised yesterday") are derived on read from the brief's own date and
+never stored. The section is always drawn - "nothing due" and "could not read the
+calendar" must look different - and is not counted in "N things need you": a
+deadline is something the reader already knows about. `npm run due` gathers and
+stamps it into today's brief after the fact, `npm run due -- --print` shows what it
+would say without writing anything, and `--jot-only` skips the session.
 
 **`gauges` is not yours to write.** It holds one reading, the Crypto Fear &
 Greed Index, and the morning run stamps it into `brief.json` after the judge

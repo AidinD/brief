@@ -796,12 +796,13 @@ try {
       items: [
         { id: 'jot:a', text: 'Svara på hyresvärden', due: shift(-3), source: 'jot', anchor: 'Privat', status: 'open' },
         { id: 'jot:b', text: 'Skicka fakturan', due: shift(0), source: 'jot', anchor: 'Work', status: 'in-progress' },
-        { id: 'jot:c', text: 'Boka resan', due: shift(1), source: 'jot' },
-        { id: 'jot:d', text: 'Betala skatten', due: shift(2), source: 'jot' },
-        { id: 'jot:e', text: 'Förnya passet', due: shift(3), source: 'jot' }
+        { id: 'calendar:c', text: 'Möte om resan', due: shift(0), time: '13:30', source: 'calendar', anchor: 'Work' },
+        { id: 'slack:d', text: 'Återkoppla om bygget', promised: shift(-1), source: 'slack', anchor: '#team' },
+        { id: 'calendar:e', text: 'Tandläkaren', due: shift(1), time: '09:00', source: 'calendar' }
       ],
       more: 2,
-      withinDays: 3
+      withinDays: 3,
+      gaps: [{ source: 'calendar', reason: 'it needs signing in again' }]
     }
   });
   await page.waitFor("document.querySelectorAll('.due-item').length === 5", 'the due list to arrive');
@@ -812,19 +813,24 @@ try {
     return JSON.stringify({ headings, title: document.querySelector('.masthead-title').textContent.trim() });
   })()`);
   check('late and soon cards read as words, soonest first, with their anchor', () => {
-    const order = ['Overdue 3 days', 'Today', 'Tomorrow', 'In 2 days', 'In 3 days'].map((w) => dueText.indexOf(w));
+    const order = ['Overdue 3 days', 'Today', 'Today 13:30', 'Promised yesterday', 'Tomorrow 09:00'].map((w) => dueText.indexOf(w));
     if (order.some((i) => i === -1) || order.some((v, i) => i > 0 && v < order[i - 1])) {
       throw new Error(`wrong labels or order: "${dueText}"`);
     }
-    for (const part of ['Svara på hyresvärden', 'Privat', 'Förnya passet']) {
+    for (const part of ['Svara på hyresvärden', 'Jot · Privat', 'Calendar · Work', 'Slack · #team', 'Tandläkaren']) {
       if (!dueText.includes(part)) {
         throw new Error(`missing "${part}" in "${dueText}"`);
       }
     }
   });
-  check('the overflow is a count that points at Jot, never a longer list', () => {
-    if (!dueText.includes('+2 more in Jot')) {
+  check('the overflow is a count, never a longer list', () => {
+    if (!dueText.includes('+2 more')) {
       throw new Error(`no overflow note in "${dueText}"`);
+    }
+  });
+  check('a source that could not be read is named, so a short list is not mistaken for a quiet week', () => {
+    if (!/Calendar could not be read: it needs signing in again/.test(dueText)) {
+      throw new Error(`the gap is not stated: "${dueText}"`);
     }
   });
   check('the section sits above the world and is not counted as needing you', () => {
@@ -841,7 +847,7 @@ try {
   await page.waitFor("document.querySelector('.due-soon .quiet') && /Nothing is due/.test(document.querySelector('.due-soon .quiet').textContent)", 'the empty list');
   const dueEmpty = await page.text('.due-soon');
   check('nothing due is said in words, and is not the same as unavailable', () => {
-    if (!/Nothing is due in the next 3 days/.test(dueEmpty) || /Unavailable/.test(dueEmpty) || dueEmpty.includes('more in Jot')) {
+    if (!/Nothing is due in the next 3 days/.test(dueEmpty) || /Unavailable/.test(dueEmpty) || dueEmpty.includes('more')) {
       throw new Error(`unexpected empty section: "${dueEmpty}"`);
     }
   });

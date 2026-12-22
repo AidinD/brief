@@ -25,7 +25,6 @@
  * window reads that back. Configuration is intent, provenance is fact.
  */
 
-import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -33,10 +32,11 @@ import { MODELS } from '../domain/models.js';
 import { localDate } from '../domain/time.js';
 import { openStore } from '../storage/store.js';
 import { fetchAssignment, judgeAssignment } from './assignment.js';
-import { readDueSoon, stampDueSoon } from './due.js';
+import { session } from './session.js';
+import { gatherDueSoon, stampDueSoon } from './due.js';
 import { fetchCryptoFearGreed, stampGauge } from './gauges.js';
 
-/** @typedef {(stage: string, message: string) => void} Report */
+/** @typedef {import('./session.js').Report} Report */
 
 /**
  * Exactly the tools each half needs, and nothing else.
@@ -56,131 +56,6 @@ const TOOLS = {
   judge: ['Read', 'Write']
 };
 
-/*
- * How long one stage may take before it is abandoned.
- *
- * A healthy fetch takes about three minutes. Twelve is generous enough that a
- * slow morning still finishes, and short enough that BOTH stages can time out
- * and still leave the scheduled task room to log the failure - Windows kills it
- * at thirty minutes and reports only an error code.
- */
-const MINUTES_PER_STAGE = 12;
-
-/**
- * Kill a process and everything it started.
- *
- * `child.kill()` signals one process. `claude` spawns its own node processes, so
- * on Windows the tree outlives the signal, the pipes stay open, and the `close`
- * event never arrives. taskkill /T is what actually ends it.
- *
- * Best-effort by design: this runs when something has already gone wrong, and
- * failing to kill must not also throw.
- *
- * @param {number | undefined} pid
- */
-function killTree(pid) {
-  if (pid === undefined) {
-    return;
-  }
-  try {
-    if (process.platform === 'win32') {
-      spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    } else {
-      process.kill(-pid, 'SIGKILL');
-    }
-  } catch {
-    // Already gone, or not ours to kill. Either way there is nothing to do.
-  }
-}
-
-/**
- * Run one session, resolving to whether it exited cleanly.
- *
- * @param {string} model
- * @param {string[]} tools
- * @param {string} prompt
- * @param {string} cwd
- * @param {Report} report
- * @param {string} stage
- * @returns {Promise<{ ok: boolean, reason?: string, tail: string }>}
- */
-function session(model, tools, prompt, cwd, report, stage) {
-  return new Promise((resolve) => {
-    // The prompt goes as one argument, never through a shell: assignments carry
-    // newlines and quotes, and escaping them correctly is not a thing to rely on.
-    const child = spawn('claude', ['--model', model, '--allowedTools', ...tools, '-p', prompt], {
-      cwd,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false
-    });
-
-    let tail = '';
-    const keep = (/** @type {Buffer} */ chunk) => {
-      tail = `${tail}${chunk.toString()}`.slice(-2000);
-    };
-    child.stdout?.on('data', keep);
-    child.stderr?.on('data', keep);
-
-    /*
-     * Giving up has to be the thing that resolves, not a kill we hope works.
-     *
-     * The old version called `child.kill()` and then waited for `close`. On
-     * 2026-08-25 the fetch hung, and the log ends mid-run: "fetch: starting" and
-     * then nothing at all, until Windows killed the scheduled task half an hour
-     * later. Two reasons it stayed silent:
-     *
-     *  - `kill()` signals the direct child only. `claude` spawns its own node
-     *    processes, so the tree survives, the pipes stay open, and `close` never
-     *    fires.
-     *  - Even when it does fire, nothing had reported the timeout, so a hung run
-     *    looked identical to no run at all.
-     *
-     * So: resolve on the timeout itself, say so in the report, and kill the
-     * whole tree rather than one process.
-     */
-    let settled = false;
-    const finish = (/** @type {any} */ result) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-
-    const timer = setTimeout(
-      () => {
-        const reason = `gave up after ${MINUTES_PER_STAGE} minutes without finishing`;
-        report(stage, `failed: ${reason}`);
-        killTree(child.pid);
-        finish({ ok: false, reason, tail });
-      },
-      MINUTES_PER_STAGE * 60 * 1000
-    );
-
-    child.on('error', (err) => {
-      // The common one, and worth naming: the CLI is not on PATH for whatever
-      // launched the app. "spawn claude ENOENT" tells nobody anything.
-      const reason =
-        /** @type {any} */ (err).code === 'ENOENT'
-          ? 'The `claude` command was not found. It has to be on PATH for whatever started Brief - which is not always true for an app launched from the Start menu.'
-          : err.message;
-      report(stage, `failed: ${reason}`);
-      finish({ ok: false, reason, tail });
-    });
-
-    child.on('close', (code) => {
-      if (code === 0) {
-        finish({ ok: true, tail });
-        return;
-      }
-      const reason = `exited ${code}${tail.trim() === '' ? '' : `: ${tail.trim().slice(-400)}`}`;
-      report(stage, `failed: ${reason}`);
-      finish({ ok: false, reason, tail });
-    });
-  });
-}
-
 /**
  * @param {object} options
  * @param {string} options.dataDir
@@ -191,7 +66,24 @@ function session(model, tools, prompt, cwd, report, stage) {
  * @param {Report} [options.onReport]
  * @returns {Promise<{ ok: boolean, skipped?: boolean, reason?: string }>}
  */
-export async function runMorning({ dataDir, jotDir, nibDir, repoDir, force = false, onReport }) {
+export async function runMorning(options) {
+  // The calendar and Slack are read by a session that starts first and is
+  // collected after the judge, so its minutes overlap the others' instead of
+  // adding to them. If the run ends early for any reason it must not be left
+  // reading Slack for nobody, hence the signal, tripped on every way out.
+  const reading = new AbortController();
+  try {
+    return await runStages({ ...options, signal: reading.signal });
+  } finally {
+    reading.abort();
+  }
+}
+
+/**
+ * @param {Parameters<typeof runMorning>[0] & { signal: AbortSignal }} options
+ * @returns {Promise<{ ok: boolean, skipped?: boolean, reason?: string }>}
+ */
+async function runStages({ dataDir, jotDir, nibDir, repoDir, force = false, onReport, signal }) {
   const now = Date.now();
   const today = localDate(now);
 
@@ -224,6 +116,10 @@ export async function runMorning({ dataDir, jotDir, nibDir, repoDir, force = fal
   // Started now and awaited after the judge: it takes a second, the sessions
   // take minutes, and it never rejects - a failure comes back as a gap.
   const gauge = fetchCryptoFearGreed({ now });
+
+  // Same shape, and much slower: minutes, not a second. It never rejects either;
+  // a source it could not read comes back as a gap beside the list.
+  const reaching = gatherDueSoon({ jotDir, repoDir, now, report, signal });
 
   report('fetch', `starting on ${MODELS.fetch.id}`);
   const fetched = await session(MODELS.fetch.id, TOOLS.fetch, assignment, repoDir, report, 'fetch');
@@ -267,20 +163,20 @@ export async function runMorning({ dataDir, jotDir, nibDir, repoDir, force = fal
   );
 
   /*
-   * What is due soon is read from Jot's board here, after the judge, and not by
-   * either session: it is local, it is a date somebody wrote down, and a board
-   * carries names that must never reach a model. A gap is stamped too, so the
-   * window says "unavailable" instead of showing an empty list that reads as
-   * "nothing due".
+   * What is due soon was gathered alongside the fetch and the judge, and never by
+   * either of those sessions: the Jot board is local and carries names that must never
+   * reach a model, and the calendar and Slack are read by a third session that
+   * can only read. A source that failed is stamped as a gap, so the window says
+   * so instead of showing a list that reads as a quiet week.
    */
-  const dueSoon = readDueSoon(jotDir, now);
+  const dueSoon = await reaching;
   const dueStamped = stampDueSoon(dataDir, dueSoon, today);
   report(
     'due soon',
     !dueStamped.ok
       ? `not written: ${dueStamped.reason}`
       : dueSoon.state === 'ok'
-        ? `${dueSoon.items.length} shown${dueSoon.more > 0 ? `, ${dueSoon.more} more in Jot` : ''}`
+        ? `${dueSoon.items.length} shown${dueSoon.more > 0 ? `, ${dueSoon.more} more` : ''}${dueSoon.gaps.length > 0 ? `, could not read: ${dueSoon.gaps.map((gap) => gap.source).join(', ')}` : ''}`
         : `unavailable: ${dueSoon.reason}`
   );
 

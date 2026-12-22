@@ -90,22 +90,23 @@ function worldItem(item, needsYou) {
 }
 
 /**
- * What is due soon: your own commitments that run out within a few days.
+ * What is due soon: your own commitments, from Jot, the calendar and Slack.
  *
  * Always drawn, like the gauge. "Nothing due" and "could not read the board" are
  * different statements, and a section that is sometimes simply absent teaches the
  * reader that its absence means nothing.
  *
- * At most five, soonest first, and the rest is a count that points at Jot. It is
- * not a list to work down: this says what runs out, and Jot holds the cards. It
- * is never counted in "N things need you" - a deadline is something the reader
- * already knows about.
+ * At most five, soonest first, and the rest is a count. It is not a list to work
+ * down: this says what is coming up, and Jot, the calendar and Slack hold the
+ * rest. A source that could not be read is named beside the list, because a
+ * short list reads as a quiet week. It is never counted in "N things need you" -
+ * a deadline is something the reader already knows about.
  *
  * @param {any} dueSoon
  */
 function dueSoonSection(dueSoon) {
   const head = `
-    <p class="eyebrow">Yours, from Jot</p>
+    <p class="eyebrow">Yours: Jot, calendar, Slack</p>
     <h2 class="section-heading">Due soon</h2>`;
 
   if (!dueSoon || dueSoon.state !== 'ok') {
@@ -117,13 +118,20 @@ function dueSoonSection(dueSoon) {
   }
 
   const days = dueSoon.withinDays;
+  const sourceName = { jot: 'Jot', calendar: 'Calendar', slack: 'Slack' };
+  const gaps = (dueSoon.gaps ?? [])
+    .map(
+      (/** @type {any} */ gap) =>
+        `<p class="due-gap">${esc(/** @type {any} */ (sourceName)[gap.source] ?? gap.source)} could not be read: ${esc(gap.reason)}.</p>`
+    )
+    .join('');
   const rows = dueSoon.items
     .map(
       (/** @type {any} */ item) => `
         <li class="due-item${item.overdue ? ' overdue' : ''}">
           <span class="due-when">${esc(item.label)}</span>
           <span class="due-text">${esc(item.text)}</span>
-          ${item.anchor ? `<span class="anchor">${esc(item.anchor)}</span>` : ''}
+          <span class="anchor">${esc([/** @type {any} */ (sourceName)[item.source], item.anchor].filter(Boolean).join(' · '))}</span>
         </li>`
     )
     .join('');
@@ -131,13 +139,14 @@ function dueSoonSection(dueSoon) {
   return `
     <section class="section due-soon">
       ${head}
-      <p class="section-note">Cards with a deadline that has passed or falls within ${days} day${days === 1 ? '' : 's'}, soonest first. Jot holds the cards; this only says what is running out.</p>
+      <p class="section-note">Jot cards late or due within ${days} day${days === 1 ? '' : 's'}, today's and tomorrow's calendar, and what you said in Slack you would do and have not visibly done. Soonest first; the sources hold the rest.</p>
       ${
         dueSoon.items.length > 0
           ? `<ul class="due-list">${rows}</ul>`
           : `<p class="quiet">Nothing is due in the next ${days} day${days === 1 ? '' : 's'}.</p>`
       }
-      ${dueSoon.more > 0 ? `<p class="due-more">+${dueSoon.more} more in Jot</p>` : ''}
+      ${dueSoon.more > 0 ? `<p class="due-more">+${dueSoon.more} more</p>` : ''}
+      ${gaps}
     </section>`;
 }
 

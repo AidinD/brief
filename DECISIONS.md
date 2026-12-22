@@ -3,7 +3,86 @@
 Newest first. Each entry: the date, what was decided, what else was considered,
 and why this won.
 
+## 2026-12-22 (later) - Calendar and Slack join "Due soon", read by a third session that can only read
+
+**Decided.** The section now has three sources. Jot as before (overdue or within
+three days). The calendar: events today and tomorrow, across every calendar that
+is not a holiday, week-number or imported one. Slack: the reader's own messages
+from the last seven days in which they committed themselves to doing something
+and have not visibly closed it since. The whole section is capped at five,
+soonest first, the rest a count. The reader's words were "Mina egna löften" - only
+what they promised, not what others asked of them.
+
+**How.** A third headless session after the judge, with `ToolSearch` and six
+read tools by full name and nothing else, so it cannot post, react, schedule,
+create or delete however it is prompted. It prints one JSON object instead of
+writing a file, so a Slack paraphrase never rests on disk. The code checks every
+field again (`candidatesFromCalendar`, `candidatesFromSlack`) and merges.
+
+**Closed means a later message of theirs in the same place that delivers or
+answers.** When it cannot be told, the promise counts as open: the reader prefers
+a false positive to a miss, which is the same line this app takes with a `behind`
+item.
+
+**The default calendar is empty.** The first probe of the connector read the
+primary calendar and found nothing for the whole month, because the reader's events
+live on several others (work, private and so on). A read of "the calendar" has to
+list calendars first.
+
+**Sonnet, not Haiku.** Haiku was tried first and it missed. Against a week of real
+messages with two known open promises: Haiku read 60 of 98 messages and found one
+promise on one run and the other on the next; Sonnet read all 98 and found both,
+plus one older. A missed promise is the failure this exists to prevent. It costs a
+Sonnet session of about four minutes each morning. `MODELS.reach` carries the
+reasoning, and a test refuses the largest tier.
+
+**Each source gets a seat.** Strictly soonest-first on the real board put three
+long-overdue Jot cards ahead of everything and filled most of five places, so the
+calendar and Slack - the point of this change - would rarely show. After the cut,
+a source with candidates but none shown takes the last place held by a source with
+more than one. Order is still soonest-first. This departs from "soonest first, cap
+five" as asked and is one function (`assembleDueSoon`) to remove if the reader
+prefers the strict version.
+
+**Privacy.** No Slack message text is stored. The section carries the reader's
+own promise in the session's paraphrase (clipped to 160 characters), the day, and
+where it was said - a channel, or "DM with" a first name. The session is told never
+to quote anyone and never to put a colleague's words in a promise, and the answer
+is clipped in code so a paraphrase cannot run to a paragraph. Calendar titles do
+appear, as in any calendar: they are the reader's own and stay in `brief.json`.
+
+**A source can fail alone.** A timeout, a connector signed out, or a bad answer is
+stated beside the list ("Calendar could not be read: ..."), Jot is still stamped,
+and only when all three fail is the section unavailable. The session has seven
+minutes; the fetch and the judge twelve each against a scheduled task that is ended
+at thirty, so all three running to their limits would overrun it.
+
+**First real runs.** A full `morning.mjs --force` into a scratch data directory: the
+first time the session had seven minutes and gave up, after reading nothing the run
+could use (it took four minutes alone), which proved the gap path and showed the
+budget was wrong. It now starts before the fetch and is collected after the judge
+(`runMorning` holds an `AbortController` so an early exit ends it), with ten
+minutes. The second run read all 98 of the reader's messages, no gaps, and stamped
+five items plus eight more. The log records only counts: messages read, open
+promises found, events ahead.
+
+**A known weakness.** Three Jot cards are 21 to 112 days overdue and will sort first
+every morning until they are done or re-dated, so a typical morning is three old
+cards, one Slack promise and one calendar event. The seats keep the other two
+visible, but five is not much room. If that is the wrong trade, the cheapest fix is
+to stop counting a Jot card as "due soon" once it is more than a week late: it is
+no longer soon, it is a decision somebody keeps not making.
+
+**Rejected.** Letting the session write a file: the paraphrases would sit on disk
+in a Dropbox folder. Running it in parallel with the fetch: a failed fetch returns
+early and would leave a session running with nobody to read it. Searching Slack
+for phrases ("jag kollar"): there is no semantic search on this connector, and a
+phrase list misses everything it does not name; reading the week and judging is
+the only version that can be wrong in the direction the reader prefers.
+
 ## 2026-12-22 - A "due soon" section, read from Jot by code; Calendar and Slack wait
+
+*Superseded for Calendar and Slack by the entry above; the Jot half stands.*
 
 **Decided.** The brief gets a section, "Due soon", between "Behind" and "The
 world": the reader's own Jot cards that are not done and whose deadline has

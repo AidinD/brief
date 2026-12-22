@@ -1,10 +1,11 @@
 /**
  * Which model does which job, and how you know it actually did.
  *
- * Two jobs, and they are not the same size:
+ * Three jobs, and they are not the same size:
  *
  *   fetch   read the web, pull out what happened. High volume, low judgement.
  *   judge   decide needs-you versus worth-knowing, and write the Swedish.
+ *   reach   read the calendar and Slack for what is coming up. Reading only.
  *
  * Putting the big model on the fetch is the expensive mistake, and it is the
  * easy one to make by accident: whoever runs the morning session inherits
@@ -30,11 +31,15 @@
  * @property {string} why One line on why this tier and not another.
  */
 
-/** @type {Record<'fetch' | 'judge', ModelChoice>} */
+/** @type {Record<'fetch' | 'judge' | 'reach', ModelChoice>} */
 export const MODELS = {
   fetch: {
     id: 'claude-haiku-4-5-20251001',
     why: 'Reading pages and extracting what happened is volume work. A large model here costs many times more for an answer nobody can tell apart.'
+  },
+  reach: {
+    id: 'claude-sonnet-5',
+    why: 'Tried on Haiku first and it missed. Against a week of real messages with two known open promises, Haiku read 60 of 98, then found one of them on one run and the other on the next; Sonnet read all 98 and found both. A missed promise is the failure this section exists to prevent, so this is not volume work. The largest model is still not needed.'
   },
   judge: {
     id: 'claude-sonnet-5',
@@ -49,7 +54,7 @@ export const MODELS = {
  * is still the right tier. `claude-haiku-4-5-20251001` matches `haiku`.
  *
  * @param {string | undefined} ran
- * @param {'fetch' | 'judge'} job
+ * @param {'fetch' | 'judge' | 'reach'} job
  * @returns {{ ok: boolean, expected: string, ran: string | null, job: string, short: string | null }}
  */
 export function checkProvenance(ran, job) {

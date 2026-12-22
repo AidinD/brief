@@ -130,10 +130,13 @@ const brief = {
     state: 'ok',
     items: [
       { id: 'jot:sample-1', text: 'Reply to the landlord about the lease', due: localDate(now - 2 * 86400000), source: 'jot', anchor: 'Privat', status: 'open' },
-      { id: 'jot:sample-2', text: 'Decide the plan for the spring release', due: localDate(now + 86400000), source: 'jot', anchor: 'Work', status: 'in-progress' }
+      { id: 'jot:sample-2', text: 'Decide the plan for the spring release', due: localDate(now + 86400000), source: 'jot', anchor: 'Work', status: 'in-progress' },
+      { id: 'calendar:sample-3', text: 'Planning with the team', due: localDate(now), time: '13:00', source: 'calendar', anchor: 'Work' },
+      { id: 'slack:sample-4', text: 'Get back about the build', promised: localDate(now - 86400000), source: 'slack', anchor: '#sample-channel' }
     ],
-    more: 1,
-    withinDays: 3
+    more: 0,
+    withinDays: 3,
+    gaps: []
   },
   // The morning run stamps this from the publisher after the judge; a generator
   // never writes it. Shown here so the line can be looked at, at an extreme.

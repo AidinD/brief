@@ -34,6 +34,13 @@ export function today(store, now) {
     ? []
     : /** @type {const} */ (['fetch', 'judge'])
         .map((job) => checkProvenance(brief.provenance?.[job], job))
+        .concat(
+          // The reach session answers inside the section, so that is where it
+          // says what it ran as. Only checked when it said anything: a brief with
+          // no reach session behind it (Jot alone, or one written by hand) has
+          // nothing to be wrong about, and the section already names the gap.
+          brief.dueSoon?.state === 'ok' && brief.dueSoon.ran !== undefined ? [checkProvenance(brief.dueSoon.ran, 'reach')] : []
+        )
         .filter((result) => !result.ok);
 
   /*

@@ -66,12 +66,14 @@ minutes. The second run read all 98 of the reader's messages, no gaps, and stamp
 five items plus eight more. The log records only counts: messages read, open
 promises found, events ahead.
 
-**A known weakness.** Three Jot cards are 21 to 112 days overdue and will sort first
-every morning until they are done or re-dated, so a typical morning is three old
-cards, one Slack promise and one calendar event. The seats keep the other two
-visible, but five is not much room. If that is the wrong trade, the cheapest fix is
-to stop counting a Jot card as "due soon" once it is more than a week late: it is
-no longer soon, it is a decision somebody keeps not making.
+**A known weakness, now fixed.** Three Jot cards were 21 to 112 days overdue and sorted
+first every morning, so a typical morning was three old cards, one Slack promise and
+one calendar event. The reader's decision ("räkna bort Jot-kort som är försenade mer
+än en vecka"): a Jot card more than 7 days past its deadline no longer counts as due
+soon (`JOT_LATE_DAYS`). **7 days late is in, 8 is out** - the boundary is on the side
+of showing it, the eighth day is the first it vanishes, and a test pins 6, 7 and 8.
+The card is not hidden anywhere that matters: Jot still holds it, and it is no longer
+soon, it is a decision somebody keeps not making. The per-source seats stay.
 
 **Rejected.** Letting the session write a file: the paraphrases would sit on disk
 in a Dropbox folder. Running it in parallel with the fetch: a failed fetch returns

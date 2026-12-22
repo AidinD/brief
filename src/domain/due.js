@@ -44,6 +44,16 @@ import { localDate } from './time.js';
 /** How far ahead a Jot deadline reaches. Overdue is always in. */
 export const DUE_WITHIN_DAYS = 3;
 
+/**
+ * How late a Jot card may be and still count as "soon".
+ *
+ * A card 7 days late is in; 8 is out. "More than a week" is the reader's own
+ * rule, so the boundary is on the side of showing it: the eighth day is the first
+ * one it vanishes. Past that it is no longer soon, it is a decision somebody keeps
+ * not making, and Jot still holds it.
+ */
+export const JOT_LATE_DAYS = 7;
+
 /** How many days of calendar: today and tomorrow. */
 export const CALENDAR_DAYS = 2;
 
@@ -131,7 +141,7 @@ export function dueLabel(due, today) {
 }
 
 /**
- * Pick the Jot cards that are overdue or due within the window.
+ * Pick the Jot cards that are up to a week overdue or due within the window.
  *
  * `review` counts as open. A card in review is finished work waiting for its
  * owner to check it, which is a promise still standing; only `done` ends one.
@@ -161,7 +171,8 @@ export function candidatesFromJot(data, now, withinDays = DUE_WITHIN_DAYS) {
       continue;
     }
     const day = localDate(todo.deadline);
-    if (daysUntil(day, today) > withinDays) {
+    const ahead = daysUntil(day, today);
+    if (ahead > withinDays || ahead < -JOT_LATE_DAYS) {
       continue;
     }
     items.push({

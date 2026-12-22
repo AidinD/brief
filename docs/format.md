@@ -223,7 +223,7 @@ repeat means the generator did not look.
 
 **`dueSoon` is not yours to write either.** It is what comes up soon in the
 reader's own commitments, from three places: Jot cards that are not done and whose
-deadline has passed or falls within three days; events on their calendars today
+deadline falls within three days, or passed no more than seven days ago (a card eight days late no longer counts - it is not soon any more, and Jot still holds it); events on their calendars today
 and tomorrow; and things they said in Slack that they would do and have not
 visibly done. The morning run gathers all three after the judge and stamps the
 section into `brief.json`. Whatever a generator put there is replaced.

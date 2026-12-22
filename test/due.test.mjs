@@ -72,6 +72,14 @@ test('late cards and cards inside the window are in, later ones are not', () => 
   assert.deepEqual(items(found).map((i) => i.text), ['late', 'today', 'edge'])
 })
 
+test('a card is late for a week and then stops counting: 6 and 7 days in, 8 out', () => {
+  const found = candidatesFromJot(
+    board([card('six days late', at(12, 16)), card('seven days late', at(12, 15)), card('eight days late', at(12, 14)), card('months late', at(9, 1))]),
+    NOW
+  )
+  assert.deepEqual(items(found).map((i) => i.text).sort(), ['seven days late', 'six days late'])
+})
+
 test('a done card is not a commitment, a review card still is', () => {
   const found = candidatesFromJot(
     board([
@@ -214,7 +222,7 @@ test('over the cap the rest is counted, not listed', () => {
 
 test('a pile of overdue cards cannot crowd the calendar and Slack off the page', () => {
   const jot = candidatesFromJot(
-    board([card('a', at(9, 1)), card('b', at(12, 1)), card('c', at(12, 2)), card('d', at(12, 3)), card('e', at(12, 4))]),
+    board([card('a', at(12, 15)), card('b', at(12, 16)), card('c', at(12, 17)), card('d', at(12, 18)), card('e', at(12, 19))]),
     NOW
   )
   const calendar = candidatesFromCalendar({ ok: true, events: [event('meeting', 22, '10:00')] }, NOW)

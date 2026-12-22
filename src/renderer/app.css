@@ -1064,3 +1064,53 @@ button {
   font-size: 11.5px;
   opacity: 0.85;
 }
+
+/* ------------------------------------------------------------- due soon -- */
+
+/*
+ * A plain list, not cards: each line is a date and a sentence. Overdue is drawn
+ * with the warn colour and no new word - how late it is is already in the label,
+ * and the needs-you accent stays reserved for what needs you.
+ */
+.due-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+}
+
+.due-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-soft);
+  font-size: 15px;
+}
+
+.due-item:first-child {
+  border-top: 0;
+}
+
+.due-when {
+  flex: 0 0 120px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.due-item.overdue .due-when {
+  color: var(--warn);
+}
+
+.due-text {
+  flex: 1 1 260px;
+  color: var(--text);
+}
+
+.due-more {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-faint);
+}

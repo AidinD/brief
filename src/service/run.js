@@ -33,6 +33,7 @@ import { MODELS } from '../domain/models.js';
 import { localDate } from '../domain/time.js';
 import { openStore } from '../storage/store.js';
 import { fetchAssignment, judgeAssignment } from './assignment.js';
+import { readDueSoon, stampDueSoon } from './due.js';
 import { fetchCryptoFearGreed, stampGauge } from './gauges.js';
 
 /** @typedef {(stage: string, message: string) => void} Report */
@@ -263,6 +264,24 @@ export async function runMorning({ dataDir, jotDir, nibDir, repoDir, force = fal
       : reading.state === 'ok'
         ? `crypto fear & greed ${reading.value} (${reading.classification})`
         : `crypto fear & greed unavailable: ${reading.reason}`
+  );
+
+  /*
+   * What is due soon is read from Jot's board here, after the judge, and not by
+   * either session: it is local, it is a date somebody wrote down, and a board
+   * carries names that must never reach a model. A gap is stamped too, so the
+   * window says "unavailable" instead of showing an empty list that reads as
+   * "nothing due".
+   */
+  const dueSoon = readDueSoon(jotDir, now);
+  const dueStamped = stampDueSoon(dataDir, dueSoon, today);
+  report(
+    'due soon',
+    !dueStamped.ok
+      ? `not written: ${dueStamped.reason}`
+      : dueSoon.state === 'ok'
+        ? `${dueSoon.items.length} shown${dueSoon.more > 0 ? `, ${dueSoon.more} more in Jot` : ''}`
+        : `unavailable: ${dueSoon.reason}`
   );
 
   const after = openStore({ dataDir }).read(today, now);

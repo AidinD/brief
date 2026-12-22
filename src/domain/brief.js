@@ -14,6 +14,7 @@
  * There is no unread count anywhere in this app, and no badge. Deliberately.
  */
 
+import { labelDueSoon, parseDueSoon } from './due.js';
 import { parseGauge } from './gauge.js';
 import { parseTopic } from './learn.js';
 
@@ -29,6 +30,7 @@ export const LIMITS = {
   needsYou: 5,
   worthKnowing: 7,
   behind: 3,
+  dueSoon: 5,
   confirm: 5,
   moments: 6
 };
@@ -79,6 +81,7 @@ export const LIMITS = {
  * @property {Candidate[]} confirm
  * @property {Lesson | null} lesson One principle from the library, or nothing.
  * @property {import('./learn.js').Topic | null} learn One thing to learn, or nothing.
+ * @property {import('./due.js').DueSoon} [dueSoon] What expires soon, read from Jot by the run, never by a model.
  * @property {{ cryptoFearGreed: import('./gauge.js').Gauge }} [gauges] Copied from the publisher by the run, never by a model.
  * @property {{ fetch?: string, judge?: string }} [provenance] Which model produced which half.
  * @property {string[]} [notes] Anything the generator wants to say about itself.
@@ -103,6 +106,7 @@ export function emptyBrief(date, now) {
     confirm: [],
     lesson: null,
     learn: null,
+    dueSoon: parseDueSoon(undefined),
     gauges: { cryptoFearGreed: parseGauge(undefined, now) },
     notes: []
   };
@@ -367,6 +371,9 @@ export function parseBrief(raw, fallbackDate, now) {
     // it is never left out silently, because a line that is sometimes there
     // teaches the reader that its absence means nothing.
     gauges: { cryptoFearGreed: parseGauge(gauges.cryptoFearGreed, generatedAt) },
+    // Same rule as the gauge: whole or unavailable, never a shorter list that
+    // reads as a quiet week, and never left out silently.
+    dueSoon: labelDueSoon(parseDueSoon(input.dueSoon), str(input.date) || fallbackDate),
     // Kept exactly as written. A brief that records nothing must stay recording
     // nothing, so the window can say "there is no way to tell" rather than
     // inventing a reassuring default.
@@ -418,7 +425,14 @@ export function clamp(brief) {
         ...brief.week,
         moments: cut(brief.week.moments, LIMITS.moments, 'your week')
       },
-      confirm: cut(brief.confirm, LIMITS.confirm, 'confirm')
+      confirm: cut(brief.confirm, LIMITS.confirm, 'confirm'),
+      // The run already keeps five and counts the rest into `more`, so this
+      // only fires for a file somebody wrote by hand - and then it says so,
+      // because five due items is the cap and a sixth was a decision nobody made.
+      dueSoon:
+        brief.dueSoon?.state === 'ok'
+          ? { ...brief.dueSoon, items: cut(brief.dueSoon.items, LIMITS.dueSoon, 'due soon') }
+          : brief.dueSoon
     },
     dropped
   };

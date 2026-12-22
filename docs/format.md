@@ -36,6 +36,8 @@ window is watching, and a plain write is visible half-finished.
   "confirm": [ { "id": "...", "kind": "decision", "text": "...", "why": "...", "evidence": "..." } ],
   "lesson": { "id": "note-...", "title": "...", "line": "...", "source": "...", "why": "..." },
   "learn": { "id": "git-worktrees", "title": "...", "line": "...", "why": "..." },
+  "dueSoon": { "items": [ { "id": "jot:...", "text": "...", "due": "2026-12-24", "source": "jot", "anchor": "Work", "status": "open" } ],
+               "more": 2, "withinDays": 3 },
   "gauges": { "cryptoFearGreed": { "value": 9, "classification": "Extreme Fear", "at": 1796428800000,
                                    "previous": 6, "range": { "low": 6, "high": 19, "days": 10 } } },
   "provenance": { "fetch": "claude-haiku-4-5-20251001", "judge": "claude-sonnet-5" },
@@ -52,6 +54,7 @@ window is watching, and a plain write is visible half-finished.
 | `anchor` | no | What it attaches to: a Jot category, a duty, a person. Rendered as a small tag. |
 | `sources` | no | A source with no `url` is dropped; a link that goes nowhere is worse than no link. Only `http` and `https` open. |
 | `kind` | no | One of `decision`, `story`, `delegation`, `person`. Anything else is read as `decision` and reported. In practice write only the first two - the other two are what `behind` is for, and are still parsed so that an older brief still renders. |
+| `dueSoon` | **never from a generator** | Written by the morning run after the judge, from Jot's board. See below. |
 | `gauges` | **never from a generator** | Written by the morning run after the judge, from the publisher's API. See below. |
 | `provenance` | **yes in practice** | Which model produced each half. Absent counts as a failure and the window says so - see below. |
 
@@ -65,6 +68,7 @@ valid JSON leaves the previous brief on screen and warns.
 | `world.needsYou` | 5 |
 | `world.worthKnowing` | 7 |
 | `behind` | 3 |
+| `dueSoon.items` | 5, and the rest are only counted in `more` |
 | `lesson` | 1, by shape - it is an object, not a list |
 | `learn` | 1, same way |
 | `week.moments` | 6 |
@@ -214,6 +218,33 @@ Repeats are avoided through `learned.jsonl`, one line per morning, the same
 mechanism as `lessons.jsonl` - except that nothing ever comes round again.
 The library of principles is a fixed set and rotates; topics are not, so a
 repeat means the generator did not look.
+
+**`dueSoon` is not yours to write either.** It is what runs out soon on the
+reader's own Jot board: cards that are not done and whose deadline has passed or
+falls within three days. The morning run reads `todos.json` from `JOT_DATA_DIR`
+(read-only) after the judge and stamps the section into `brief.json`, so no model
+ever sees the board. Whatever a generator put there is replaced.
+
+| Field | Notes |
+| --- | --- |
+| `items[].text` | The card's own text, as written. |
+| `items[].due` | `YYYY-MM-DD`, local. Must be a real date. |
+| `items[].source` | `jot`, `calendar` or `slack`. Only `jot` is written today; the others are reserved for a connector-backed step. |
+| `items[].anchor` | The Jot category. Optional. |
+| `items[].status` | The card's status: `open`, `in-progress` or `review`. `done` never appears. |
+| `more` | How many due cards did not fit under the cap of five. The window says "+N more in Jot". |
+| `withinDays` | How far ahead "soon" reached. 3 today. |
+
+Soonest first, which means most overdue first. A card in `review` still counts:
+it is finished work waiting for its owner to check it, which is a promise still
+standing. When the board could not be read the run writes
+`{ "unavailable": "why" }`, and a brief with no `dueSoon` at all shows the same.
+The words ("Overdue 2 days", "Tomorrow") are derived on read from the brief's own
+date and never stored. The section is always drawn - "nothing due" and "could not
+read the board" must look different - and is not counted in "N things need you":
+a deadline is something the reader already knows about. `npm run due` stamps it
+into today's brief after the fact, and `npm run due -- --print` shows what it
+would say without writing anything.
 
 **`gauges` is not yours to write.** It holds one reading, the Crypto Fear &
 Greed Index, and the morning run stamps it into `brief.json` after the judge

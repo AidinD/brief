@@ -124,6 +124,17 @@ const brief = {
     line: 'En worktree är ännu en arbetskatalog kopplad till samma .git-mapp, så två brancher kan vara utcheckade samtidigt utan att något stashas.',
     why: 'Två agenter i samma repo i veckan'
   },
+  // Read from Jot's board by the morning run after the judge; a generator never
+  // writes it. Invented cards, one late and one soon, so the section can be seen.
+  dueSoon: {
+    state: 'ok',
+    items: [
+      { id: 'jot:sample-1', text: 'Reply to the landlord about the lease', due: localDate(now - 2 * 86400000), source: 'jot', anchor: 'Privat', status: 'open' },
+      { id: 'jot:sample-2', text: 'Decide the plan for the spring release', due: localDate(now + 86400000), source: 'jot', anchor: 'Work', status: 'in-progress' }
+    ],
+    more: 1,
+    withinDays: 3
+  },
   // The morning run stamps this from the publisher after the judge; a generator
   // never writes it. Shown here so the line can be looked at, at an extreme.
   gauges: {

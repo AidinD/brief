@@ -90,6 +90,58 @@ function worldItem(item, needsYou) {
 }
 
 /**
+ * What is due soon: your own commitments that run out within a few days.
+ *
+ * Always drawn, like the gauge. "Nothing due" and "could not read the board" are
+ * different statements, and a section that is sometimes simply absent teaches the
+ * reader that its absence means nothing.
+ *
+ * At most five, soonest first, and the rest is a count that points at Jot. It is
+ * not a list to work down: this says what runs out, and Jot holds the cards. It
+ * is never counted in "N things need you" - a deadline is something the reader
+ * already knows about.
+ *
+ * @param {any} dueSoon
+ */
+function dueSoonSection(dueSoon) {
+  const head = `
+    <p class="eyebrow">Yours, from Jot</p>
+    <h2 class="section-heading">Due soon</h2>`;
+
+  if (!dueSoon || dueSoon.state !== 'ok') {
+    return `
+      <section class="section due-soon">
+        ${head}
+        <p class="quiet">Unavailable: ${esc(dueSoon?.reason ?? 'this brief was written without it')}.</p>
+      </section>`;
+  }
+
+  const days = dueSoon.withinDays;
+  const rows = dueSoon.items
+    .map(
+      (/** @type {any} */ item) => `
+        <li class="due-item${item.overdue ? ' overdue' : ''}">
+          <span class="due-when">${esc(item.label)}</span>
+          <span class="due-text">${esc(item.text)}</span>
+          ${item.anchor ? `<span class="anchor">${esc(item.anchor)}</span>` : ''}
+        </li>`
+    )
+    .join('');
+
+  return `
+    <section class="section due-soon">
+      ${head}
+      <p class="section-note">Cards with a deadline that has passed or falls within ${days} day${days === 1 ? '' : 's'}, soonest first. Jot holds the cards; this only says what is running out.</p>
+      ${
+        dueSoon.items.length > 0
+          ? `<ul class="due-list">${rows}</ul>`
+          : `<p class="quiet">Nothing is due in the next ${days} day${days === 1 ? '' : 's'}.</p>`
+      }
+      ${dueSoon.more > 0 ? `<p class="due-more">+${dueSoon.more} more in Jot</p>` : ''}
+    </section>`;
+}
+
+/**
  * The Crypto Fear & Greed reading, as one line at the top of "Worth knowing".
  *
  * Market figures live in that column and nowhere else: a number asks for
@@ -645,6 +697,8 @@ async function render() {
            </section>`
         : ''
     }
+
+    ${dueSoonSection(today.dueSoon)}
 
     <section class="section">
       <p class="eyebrow">Needs you, then worth knowing</p>

@@ -773,6 +773,82 @@ try {
   writeBrief(todayLocal());
   await page.waitFor("document.querySelector('.gauge.unavailable') !== null", 'the line to go back to unavailable');
 
+  /* ------------------------------------------------------- due soon -- */
+
+  step('What is due soon');
+
+  // Written before the run stamps a section, and drawn anyway: "nothing due" and
+  // "could not say" must not look alike. writeBrief() writes no dueSoon.
+  const dueGap = await page.text('.due-soon');
+  check('a brief without the section says unavailable rather than leaving it out', () => {
+    if (!/Due soon/.test(dueGap) || !/Unavailable/.test(dueGap)) {
+      throw new Error(`expected an unavailable section, saw "${dueGap}"`);
+    }
+  });
+
+  const shift = (/** @type {number} */ days) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  writeBrief(todayLocal(), {
+    dueSoon: {
+      items: [
+        { id: 'jot:a', text: 'Svara på hyresvärden', due: shift(-3), source: 'jot', anchor: 'Privat', status: 'open' },
+        { id: 'jot:b', text: 'Skicka fakturan', due: shift(0), source: 'jot', anchor: 'Work', status: 'in-progress' },
+        { id: 'jot:c', text: 'Boka resan', due: shift(1), source: 'jot' },
+        { id: 'jot:d', text: 'Betala skatten', due: shift(2), source: 'jot' },
+        { id: 'jot:e', text: 'Förnya passet', due: shift(3), source: 'jot' }
+      ],
+      more: 2,
+      withinDays: 3
+    }
+  });
+  await page.waitFor("document.querySelectorAll('.due-item').length === 5", 'the due list to arrive');
+
+  const dueText = await page.text('.due-soon');
+  const duePlace = await page.evaluate(`(() => {
+    const headings = Array.from(document.querySelectorAll('.section-heading')).map((h) => h.textContent.trim());
+    return JSON.stringify({ headings, title: document.querySelector('.masthead-title').textContent.trim() });
+  })()`);
+  check('late and soon cards read as words, soonest first, with their anchor', () => {
+    const order = ['Overdue 3 days', 'Today', 'Tomorrow', 'In 2 days', 'In 3 days'].map((w) => dueText.indexOf(w));
+    if (order.some((i) => i === -1) || order.some((v, i) => i > 0 && v < order[i - 1])) {
+      throw new Error(`wrong labels or order: "${dueText}"`);
+    }
+    for (const part of ['Svara på hyresvärden', 'Privat', 'Förnya passet']) {
+      if (!dueText.includes(part)) {
+        throw new Error(`missing "${part}" in "${dueText}"`);
+      }
+    }
+  });
+  check('the overflow is a count that points at Jot, never a longer list', () => {
+    if (!dueText.includes('+2 more in Jot')) {
+      throw new Error(`no overflow note in "${dueText}"`);
+    }
+  });
+  check('the section sits above the world and is not counted as needing you', () => {
+    const place = JSON.parse(duePlace);
+    if (place.headings.indexOf('Due soon') === -1 || place.headings.indexOf('Due soon') > place.headings.indexOf('The world')) {
+      throw new Error(`wrong place: ${duePlace}`);
+    }
+    if (!/^One thing needs you\./.test(place.title)) {
+      throw new Error(`the masthead counted the due list: "${place.title}"`);
+    }
+  });
+
+  writeBrief(todayLocal(), { dueSoon: { items: [], more: 0, withinDays: 3 } });
+  await page.waitFor("document.querySelector('.due-soon .quiet') && /Nothing is due/.test(document.querySelector('.due-soon .quiet').textContent)", 'the empty list');
+  const dueEmpty = await page.text('.due-soon');
+  check('nothing due is said in words, and is not the same as unavailable', () => {
+    if (!/Nothing is due in the next 3 days/.test(dueEmpty) || /Unavailable/.test(dueEmpty) || dueEmpty.includes('more in Jot')) {
+      throw new Error(`unexpected empty section: "${dueEmpty}"`);
+    }
+  });
+
+  writeBrief(todayLocal());
+  await page.waitFor("/Unavailable/.test(document.querySelector('.due-soon').textContent)", 'the section to go back to unavailable');
+
   /* ---------------------------------------------------------- behind -- */
 
   step('What you are behind on');

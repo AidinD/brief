@@ -231,4 +231,6 @@ test('the crypto index is left to the run, so two copies of a number cannot disa
   const judge = judgeAssignment({ dataDir: scratch(), nibDir: scratch() }).replace(/\s+/g, ' ')
   assert.match(judge, /never write a story about the crypto fear & greed index/i)
   assert.match(judge, /never write a "gauges" field/i)
+  // The board is read by code after the judge and must never be asked of a model.
+  assert.match(judge, /never write a "duesoon" field/i)
 })

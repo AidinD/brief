@@ -164,6 +164,8 @@ The world section:
   "gauges" field. The run copies that reading from its publisher into the brief
   after you finish, and the window draws it as its own line. If world.json
   carries a candidate about it, leave it out.
+- Never write a "dueSoon" field. The run reads the reader's own Jot board after
+  you finish and writes that section itself; you are never shown the board.
 
 The behind section, which is where an overdue commitment goes:
 - A duty past its interval, or a person who has gone unspoken to, belongs HERE

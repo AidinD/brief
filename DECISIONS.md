@@ -3,6 +3,48 @@
 Newest first. Each entry: the date, what was decided, what else was considered,
 and why this won.
 
+## 2026-12-22 - A "due soon" section, read from Jot by code; Calendar and Slack wait
+
+**Decided.** The brief gets a section, "Due soon", between "Behind" and "The
+world": the reader's own Jot cards that are not done and whose deadline has
+passed or falls within three days, soonest first, at most five. Anything over is
+a count, "+N more in Jot". The morning run reads `todos.json` itself after the
+judge and stamps the section into `brief.json`, the same way as the gauge. The
+window draws it always: a gap says "Unavailable: why" and an empty list says
+"Nothing is due in the next 3 days".
+
+**Why.** The reader asked for "my todos from Slack, Jot and the calendar that
+are about to expire" as the one thing that might belong here. Jot is local and
+deterministic, so it needs no model and no connector. "Soon" and the cap of five
+were proposed defaults, not yet confirmed; both are one constant each
+(`DUE_WITHIN_DAYS`, `LIMITS.dueSoon`).
+
+**Reached by code, not a session.** Every other half of the page is written by a
+headless `claude -p`. This one is not, for the privacy line in CLAUDE.md: a
+board carries codenames and private projects, and a session that reads it is a
+session that may send it. Stamping after the judge means no model sees it.
+
+**Not counted in "N things need you".** A deadline is something the reader
+already knows about; the masthead sentence stays about what is new or owed.
+Revisit if overdue cards turn out to be the thing people act on first.
+
+**A review card counts, a done card does not.** Review is finished work waiting
+for its owner to check it: still a promise standing.
+
+**Calendar and Slack are not built.** Proved on 2026-12-22 that a headless
+`claude -p` can reach both connectors (a real calendar read and a real Slack
+channel search), but only if `ToolSearch` and the exact `mcp__claude_ai_*`
+tool names are in `--allowedTools`; today's two sessions grant neither. The
+smallest route is a third read-only Haiku session writing a small file that the
+run merges. The item shape already has `source: calendar | slack`. Left for a
+decision because Slack is the work workspace and what counts as the reader's
+own promise there is not settled.
+
+**Rejected.** Letting the judge write the section from a Jot dump: a date a
+model copied is a date nobody can vouch for, and it sends the board to a model.
+Showing the section only when something is due: a section that is sometimes
+absent teaches that absence means nothing.
+
 ## 2026-12-05 - The Crypto Fear & Greed reading is copied by code, not by a model
 
 **Decided.** The morning run reads the Crypto Fear & Greed Index from

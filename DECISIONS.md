@@ -40,6 +40,16 @@ run merges. The item shape already has `source: calendar | slack`. Left for a
 decision because Slack is the work workspace and what counts as the reader's
 own promise there is not settled.
 
+**How the morning run works, and what the probe showed.** A Windows scheduled
+task "Brief morning" (daily 07:00 plus logon, StartWhenAvailable) runs
+`node scripts\morning.mjs`, which starts two headless `claude -p` sessions in
+`src/service/run.js` and logs to `morning.log`. The probe was a real read from
+a headless Haiku session started the same way: Google Calendar `list_events`
+returned real events, and Slack `slack_search_channels` returned #general in
+the thegang-dev workspace. Slack shows "pending" in the session's init and
+connects in time. Both tools are deferred, hence the `ToolSearch` requirement
+above.
+
 **Rejected.** Letting the judge write the section from a Jot dump: a date a
 model copied is a date nobody can vouch for, and it sends the board to a model.
 Showing the section only when something is due: a section that is sometimes

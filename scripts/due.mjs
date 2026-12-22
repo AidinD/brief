@@ -20,13 +20,13 @@ import { fileURLToPath } from 'node:url';
 import { labelDueSoon } from '../src/domain/due.js';
 import { requireDataDir, resolveJotDir } from '../src/domain/paths.js';
 import { localDate } from '../src/domain/time.js';
-import { gatherDueSoon, stampDueSoon } from '../src/service/due.js';
+import { gatherDueSoon, stampDueSoon, writeCommitments } from '../src/service/due.js';
 
 const repoDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const now = Date.now();
 const today = localDate(now);
 
-const gathered = await gatherDueSoon({
+const { dueSoon: gathered, commitments } = await gatherDueSoon({
   jotDir: resolveJotDir().dir,
   repoDir,
   now,
@@ -57,4 +57,8 @@ if (!process.argv.includes('--print')) {
     process.exit(1);
   }
   console.log('stamped into brief.json');
+  if (commitments !== null) {
+    const left = writeCommitments(requireDataDir(), commitments);
+    console.log(left.ok ? 'wrote commitments.json' : `commitments.json not written: ${left.error}`);
+  }
 }

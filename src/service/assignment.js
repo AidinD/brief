@@ -358,7 +358,7 @@ Print ONE JSON object and nothing else - no prose before or after it:
 {
   "model": "<the model id you are running as>",
   "calendar": { "ok": true, "events": [ { "title": "...", "start": "...", "end": "...", "allDay": false, "calendar": "..." } ] },
-  "slack": { "ok": true, "read": 0, "promises": [ { "promise": "...", "anchor": "...", "promised": "YYYY-MM-DD", "by": null } ] }
+  "slack": { "ok": true, "read": 0, "promises": [ { "promise": "...", "anchor": "...", "promised": "YYYY-MM-DD", "by": null, "ts": "1234567890.123456" } ] }
 }
 
 If you could not read one of them, say so for that one only, e.g. "calendar": { "ok": false, "reason": "one short sentence" }. Do not guess what it would have said.
@@ -366,8 +366,9 @@ If you could not read one of them, say so for that one only, e.g. "calendar": { 
 PART 1 - THE CALENDAR: events from ${today} 00:00 up to ${dayAfterTomorrow} 00:00, so today and tomorrow.
 
 - Their events are spread over several calendars and the default one is often empty. Call list_calendars, then list_events for EVERY calendar except these: holiday calendars (id contains "#holiday@"), the week-number calendar (id contains "#weeknum@"), and imported ones (id contains "@import.calendar"). Use startTime ${today}T00:00:00 and endTime ${dayAfterTomorrow}T00:00:00 with no offset, orderBy startTime, pageSize 50, and follow nextPageToken if there is one.
-- Report for each event only: title (the event's own summary), start and end exactly as the tool gave them, allDay (true when it has a date and no time), and the calendar's name.
-- Leave out: an event with no title; one the person has declined (the attendee entry with "self": true has responseStatus "declined"); one with status "cancelled"; an all-day event that is marked free or transparent.
+- Report for each event only: title (the event's own summary), start and end exactly as the tool gave them, allDay (true when it has a date and no time), and the calendar's name. Add "free": true to a timed event that is marked free or transparent.
+- An event with no title is still reported, with "title": "" - its time is taken even if it has no name.
+- Leave out: one the person has declined (the attendee entry with "self": true has responseStatus "declined"); one with status "cancelled"; an all-day event that is marked free or transparent.
 - Do not copy descriptions, attendee lists, links, phone numbers or PINs. Title, times, calendar name. Nothing else.
 
 PART 2 - SLACK: things the person said THEY would do and have not visibly done since.
@@ -378,7 +379,7 @@ PART 2 - SLACK: things the person said THEY would do and have not visibly done s
 - Go through the messages oldest to newest. For each one ask: did they commit themselves to something not yet done? Write those down as candidates first. Then, for each candidate, look at their LATER messages in that same channel or DM and decide whether it was closed.
 - A PROMISE is a message where they commit themselves to doing something later: "jag kollar", "återkommer", "fixar det", "testar imorgon", "får diskutera med X", "I will check", "I'll get back to you", "I will publish and let you know", "will send", and the like. Questions, reports of what already happened, wishes, and things they ask OTHERS to do are not promises.
 - A promise is CLOSED when a LATER message of theirs in the same channel, thread or DM delivers what was promised or answers what was asked. When you cannot tell whether it is closed, treat it as OPEN: they would rather see one line too many than miss one.
-- For each OPEN promise write: "promise" - a short paraphrase in the language they wrote it in, in the form of the thing to do ("Testa clumsy", "Återkoppla om publiceringen"), at most 12 words; "anchor" - where it was said, as "#channel-name", "DM with <first name>" or "Group chat"; "promised" - the date they wrote it, YYYY-MM-DD, local; "by" - the date they named for it (YYYY-MM-DD) if they named one, e.g. "imorgon" means the day after "promised", otherwise null.
+- For each OPEN promise write: "promise" - a short paraphrase in the language they wrote it in, in the form of the thing to do ("Testa clumsy", "Återkoppla om publiceringen"), at most 12 words; "anchor" - where it was said, as "#channel-name", "DM with <first name>" or "Group chat"; "promised" - the date they wrote it, YYYY-MM-DD, local; "by" - the date they named for it (YYYY-MM-DD) if they named one, e.g. "imorgon" means the day after "promised", otherwise null; "ts" - the timestamp id of their message, copied exactly as the tool gave it, digits and the dot, e.g. "1234567890.123456".
 - NEVER quote anyone. Not a colleague, and not the person themselves word for word beyond what a paraphrase needs. Never put a colleague's words, or anything a colleague said, in "promise". Only what THEY promised, in your words.
 - At most 12 promises, the most recent first. If there are more, keep the ones with a date in "by" first.
 

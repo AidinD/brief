@@ -231,7 +231,7 @@ section into `brief.json`. Whatever a generator put there is replaced.
 Jot is read by code, from `todos.json` in `JOT_DATA_DIR`, read-only. The calendar
 and Slack are read by a third headless session that holds read tools only, by
 their full names, and answers by printing JSON rather than writing a file - so
-nothing it read in Slack exists anywhere but here. No model ever sees the Jot
+nothing it read in Slack exists anywhere but here and in `commitments.json` below. No model ever sees the Jot
 board.
 
 | Field | Notes |
@@ -269,6 +269,39 @@ calendar" must look different - and is not counted in "N things need you": a
 deadline is something the reader already knows about. `npm run due` gathers and
 stamps it into today's brief after the fact, `npm run due -- --print` shows what it
 would say without writing anything, and `--jot-only` skips the session.
+
+### `commitments.json`: the same reading, for other apps
+
+Not part of the brief and not drawn by Brief. The morning run writes it beside
+`brief.json`, to a temporary file and then a rename, so that another app can know
+which times are taken and what was promised without a second session reading the
+calendar and Slack. Pip reads it.
+
+```json
+{
+  "version": 1,
+  "date": "2026-12-22",
+  "readAt": 1797919584905,
+  "calendar": { "status": "read", "meetings": [ { "start": 1797926400000, "end": 1797930000000 } ] },
+  "slack": { "status": "failed", "reason": "the session did not finish" }
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `version` | 1. Raised when an older reader would misunderstand the file. |
+| `date` | The local day it was read for. A reader must treat any other day's file as no file. |
+| `readAt` | Epoch milliseconds. Nothing after it is known: a meeting booked at noon is not here. |
+| `calendar.status`, `slack.status` | `read` or `failed`, each on its own. `failed` carries `reason` and nothing else. An empty list is a real answer and `failed` is not one. |
+| `calendar.meetings` | Every timed event today and tomorrow, as epoch milliseconds. No title and no calendar name. Untitled and finished events are in; all-day and free ones are not. One event that cannot be placed makes the calendar `failed`. |
+| `slack.promises` | Every open promise, before the cut to five: `id`, `text`, `promised`, and `due` and `anchor` when there is one. The same clipped paraphrases as `dueSoon`, nothing more. |
+
+The `id` of a promise is built on its message's timestamp when the session gave
+one, so it is the same tomorrow although the paraphrase is not. The Jot board is
+not in the file: `keel/commitments` holds the rule, and a reader applies it to the
+board as it is now. Failing to write the file is logged in `morning.log` as
+`commitments: not written` and never costs the brief. `npm run due` writes it too,
+except with `--print` or `--jot-only`.
 
 **`gauges` is not yours to write.** It holds one reading, the Crypto Fear &
 Greed Index, and the morning run stamps it into `brief.json` after the judge

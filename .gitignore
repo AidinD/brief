@@ -10,6 +10,7 @@ data/
 brief.json
 archive/
 confirmed.jsonl
+commitments.json
 holdings.json
 world.json
 # The send list. Names internal projects and private work by design - it is the

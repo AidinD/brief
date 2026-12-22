@@ -1,8 +1,8 @@
 /**
  * Gathering what is due soon, and stamping it into today's brief.
  *
- * Three sources, read two ways. Jot is read here, by code, from a local file:
- * read-only, and never sent anywhere. The calendar and Slack are only reachable
+ * Three sources, read two ways. Jot is read by code (`keel/commitments`), from a
+ * local file: read-only, and never sent anywhere. The calendar and Slack are only reachable
  * from a Claude session, so a third headless session reads them - and is built to
  * be unable to change anything, not merely told not to (see `REACH_TOOLS`).
  *
@@ -13,7 +13,7 @@
  * It answers by printing one JSON object, which this module reads from the
  * session's output. That is deliberate - a session allowed to write a file is a
  * session whose Slack paraphrases land on disk, and nothing it read in Slack
- * should exist anywhere but `brief.json`, in the reader's own words for their own
+ * should exist anywhere but `brief.json` and `commitments.json`, in the reader's own words for their own
  * promise, with a channel or person as the anchor.
  *
  * Both connector tools are deferred, so the session also needs `ToolSearch` to
@@ -30,15 +30,16 @@
  * rename, so the watching window never sees a half-written one.
  */
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stripBom } from 'keel/storage';
+import { readJotCandidates } from 'keel/commitments';
+import { stripBom, writeJsonAtomicSync } from 'keel/storage';
 
 import { LIMITS } from '../domain/brief.js';
+import { commitmentsFile, meetingsFromCalendar } from '../domain/commitments.js';
 import {
   assembleDueSoon,
   candidatesFromCalendar,
-  candidatesFromJot,
   candidatesFromSlack,
   dueSoonForBrief
 } from '../domain/due.js';
@@ -74,25 +75,6 @@ export const REACH_TOOLS = [
 const REACH_MINUTES = 10;
 
 /**
- * @param {string} jotDir
- * @param {number} now
- * @returns {import('../domain/due.js').Candidates}
- */
-export function readJotCandidates(jotDir, now) {
-  const path = join(jotDir, 'todos.json');
-  if (!existsSync(path)) {
-    return { state: 'unavailable', reason: 'there is no Jot board where Brief looks for one' };
-  }
-  let data;
-  try {
-    data = JSON.parse(stripBom(readFileSync(path, 'utf8')));
-  } catch {
-    return { state: 'unavailable', reason: 'the Jot board could not be read as JSON' };
-  }
-  return candidatesFromJot(data, now);
-}
-
-/**
  * The one JSON object in what the session printed.
  *
  * A model asked to print only JSON still sometimes wraps it in a sentence or a
@@ -123,11 +105,14 @@ export function readReachAnswer(output) {
  * @param {number} options.now
  * @param {import('./session.js').Report} options.report
  * @param {AbortSignal} [options.signal]
- * @returns {Promise<{ calendar: import('../domain/due.js').Candidates, slack: import('../domain/due.js').Candidates, ran?: string }>}
+ * @returns {Promise<{ calendar: import('../domain/due.js').Candidates, slack: import('../domain/due.js').Candidates, meetings: import('../domain/commitments.js').Meetings, ran?: string }>}
  */
 export async function readReachCandidates({ repoDir, now, report, signal }) {
-  /** @param {string} reason @returns {import('../domain/due.js').Candidates} */
-  const gap = (reason) => ({ state: 'unavailable', reason });
+  /** @param {string} reason */
+  const nothingRead = (reason) => {
+    const gap = { state: /** @type {const} */ ('unavailable'), reason };
+    return { calendar: gap, slack: gap, meetings: gap };
+  };
 
   report('reach', `starting on ${MODELS.reach.id}`);
   const ran = await session(MODELS.reach.id, REACH_TOOLS, reachAssignment({ now }), repoDir, report, 'reach', {
@@ -136,17 +121,17 @@ export async function readReachCandidates({ repoDir, now, report, signal }) {
     signal
   });
   if (!ran.ok) {
-    const reason = ran.reason ?? 'the session did not finish';
-    return { calendar: gap(reason), slack: gap(reason) };
+    return nothingRead(ran.reason ?? 'the session did not finish');
   }
   const answer = readReachAnswer(ran.output ?? '');
   if (!answer.ok) {
-    return { calendar: gap(answer.reason), slack: gap(answer.reason) };
+    return nothingRead(answer.reason);
   }
   const read = answer.answer?.slack?.read;
   const model = typeof answer.answer?.model === 'string' ? answer.answer.model.trim() : '';
   const calendar = candidatesFromCalendar(answer.answer?.calendar, now);
   const slack = candidatesFromSlack(answer.answer?.slack, now);
+  const meetings = meetingsFromCalendar(answer.answer?.calendar);
   // Counts only, never a word of what was read: this log sits in a synced folder.
   // It is the one place to see how many promises were found before the cap of
   // five and the seats decided which of them are shown.
@@ -156,11 +141,11 @@ export async function readReachCandidates({ repoDir, now, report, signal }) {
       `${slack.state === 'ok' ? `${slack.items.length} open promises` : 'Slack unreadable'}; ` +
       `${calendar.state === 'ok' ? `${calendar.items.length} events ahead` : 'calendar unreadable'}`
   );
-  return { calendar, slack, ran: model === '' ? undefined : model };
+  return { calendar, slack, meetings, ran: model === '' ? undefined : model };
 }
 
 /**
- * Gather every source and merge them into the section.
+ * Gather every source: merged into the section, and before the cut for other apps.
  *
  * @param {object} options
  * @param {string} options.jotDir
@@ -169,16 +154,33 @@ export async function readReachCandidates({ repoDir, now, report, signal }) {
  * @param {import('./session.js').Report} options.report
  * @param {boolean} [options.reach] False reads Jot alone, for a check that must not spend a session.
  * @param {AbortSignal} [options.signal] Ends the session if the run it belongs to does.
- * @returns {Promise<import('../domain/due.js').DueSoon>}
+ * @returns {Promise<{ dueSoon: import('../domain/due.js').DueSoon, commitments: import('../domain/commitments.js').CommitmentsFile | null }>}
+ *   `commitments` is null when the calendar and Slack were not asked.
  */
 export async function gatherDueSoon({ jotDir, repoDir, now, report, reach = true, signal }) {
-  const jot = readJotCandidates(jotDir, now);
+  const jot = readJotCandidates(jotDir, now, { app: 'Brief' });
   if (!reach) {
-    return assembleDueSoon({ jot }, { now, limit: LIMITS.dueSoon });
+    return { dueSoon: assembleDueSoon({ jot }, { now, limit: LIMITS.dueSoon }), commitments: null };
   }
-  const { calendar, slack, ran } = await readReachCandidates({ repoDir, now, report, signal });
-  return assembleDueSoon({ jot, calendar, slack }, { now, limit: LIMITS.dueSoon, ran });
+  const { calendar, slack, meetings, ran } = await readReachCandidates({ repoDir, now, report, signal });
+  return {
+    dueSoon: assembleDueSoon({ jot, calendar, slack }, { now, limit: LIMITS.dueSoon, ran }),
+    commitments: commitmentsFile({ now, meetings, slack })
+  };
 }
+
+/**
+ * Leave the morning's reading beside the brief, for other apps.
+ *
+ * A failure is an answer and never a throw: this file is a courtesy to a sibling,
+ * and the brief must not be lost over it. The caller logs what it says.
+ *
+ * @param {string} dataDir
+ * @param {import('../domain/commitments.js').CommitmentsFile} commitments
+ * @returns {{ ok: true } | { ok: false, error: string }}
+ */
+export const writeCommitments = (dataDir, commitments) =>
+  writeJsonAtomicSync(join(dataDir, 'commitments.json'), commitments, { app: 'Brief' });
 
 /**
  * @param {string} dataDir

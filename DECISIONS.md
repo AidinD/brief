@@ -3,6 +3,43 @@
 Newest first. Each entry: the date, what was decided, what else was considered,
 and why this won.
 
+## 2026-12-22 (last) - The reading behind "Due soon" is left for other apps, and the Jot rule moves to keel
+
+**Decided.** The morning run also writes `commitments.json`: the times that are taken
+today and tomorrow, and every open promise before the cut to five. The rule for
+which Jot cards count, with its limits and tests, is now `keel/commitments`. The
+section on the page is unchanged; the same fixtures give the same section before
+and after, byte for byte.
+
+**Why.** Pip offers one thing at a time through the day and has to stay silent in
+meetings. The section cannot tell it that: five lines across three sources, and no
+end times. A second session reading the calendar and Slack would cost minutes and a
+second set of rules, so one reading serves both.
+
+**As little as answers the question.** Meetings carry no title, because knowing that
+a time is taken is enough. The Jot board is left out, because it is a local file
+and a copy from the morning would offer a card closed at ten.
+
+**A calendar with a hole in it is failed.** An event without a usable start or end
+fails the whole calendar in that file. The section still shows the rest: a missing
+line on a page is a small fault, a missing meeting is an interruption.
+
+**Promises are identified by their message.** The paraphrase differs every morning,
+so an id made of it could not carry "not this one again" to the next day. The
+session now copies the message's timestamp too.
+
+**Asked of the session, new:** untitled events (dropped from the section by code, as
+before), `free` on timed events, and the timestamp.
+
+**First real run.** One reading into a scratch folder: calendar and Slack both read,
+every timed event with a usable start and end, and a usable timestamp on every
+promise. `test/morning.test.mjs` runs the whole morning with stand-in sessions and
+shows that a file that cannot be written costs a log line and not the brief.
+
+**Rejected.** Adding the uncut lists to `brief.json`: it has a bottom, and a second
+app's needs would grow it. Writing it only when everything was read: a file saying
+"failed, because" is what lets a reader tell a fault from a free day.
+
 ## 2026-12-22 (later) - Calendar and Slack join "Due soon", read by a third session that can only read
 
 **Decided.** The section now has three sources. Jot as before (overdue or within

@@ -33,7 +33,7 @@ import { localDate } from '../domain/time.js';
 import { openStore } from '../storage/store.js';
 import { fetchAssignment, judgeAssignment } from './assignment.js';
 import { session } from './session.js';
-import { gatherDueSoon, stampDueSoon } from './due.js';
+import { gatherDueSoon, stampDueSoon, writeCommitments } from './due.js';
 import { fetchCryptoFearGreed, stampGauge } from './gauges.js';
 
 /** @typedef {import('./session.js').Report} Report */
@@ -169,7 +169,7 @@ async function runStages({ dataDir, jotDir, nibDir, repoDir, force = false, onRe
    * can only read. A source that failed is stamped as a gap, so the window says
    * so instead of showing a list that reads as a quiet week.
    */
-  const dueSoon = await reaching;
+  const { dueSoon, commitments } = await reaching;
   const dueStamped = stampDueSoon(dataDir, dueSoon, today);
   report(
     'due soon',
@@ -179,6 +179,11 @@ async function runStages({ dataDir, jotDir, nibDir, repoDir, force = false, onRe
         ? `${dueSoon.items.length} shown${dueSoon.more > 0 ? `, ${dueSoon.more} more` : ''}${dueSoon.gaps.length > 0 ? `, could not read: ${dueSoon.gaps.map((gap) => gap.source).join(', ')}` : ''}`
         : `unavailable: ${dueSoon.reason}`
   );
+
+  if (commitments !== null) {
+    const left = writeCommitments(dataDir, commitments);
+    report('commitments', left.ok ? `calendar ${commitments.calendar.status}, slack ${commitments.slack.status}` : `not written: ${left.error}`);
+  }
 
   const after = openStore({ dataDir }).read(today, now);
   if (after.missing) {

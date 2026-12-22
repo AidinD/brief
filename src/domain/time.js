@@ -5,15 +5,14 @@
  * `toISOString().slice(0, 10)` is the obvious way to do this and is wrong for
  * anyone east of Greenwich for part of every evening: at 01:00 in Stockholm it
  * hands back yesterday, so the morning brief would look stale at breakfast.
+ *
+ * The day itself comes from keel, where the rule for what is due lives too: two
+ * answers to "which day is it" would put a card on the wrong side of a limit.
  */
 
-/** @param {number} at */
-export function localDate(at) {
-  const date = new Date(at);
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
+import { localDate } from 'keel/commitments';
+
+export { localDate };
 
 /**
  * "today", "yesterday", or the date itself.

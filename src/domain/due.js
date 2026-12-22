@@ -6,7 +6,8 @@
  * been booked into, that comes up soon. Three places hold those, and they are
  * different in kind:
  *
- *   Jot       cards with a deadline. Read by code, from a local file.
+ *   Jot       cards with a deadline. Read by code, from a local file. Which cards
+ *             count is `keel/commitments`, shared with Pip.
  *   Calendar  events today and tomorrow. Read by a session, through a connector.
  *   Slack     things you said you would do and have not visibly done. Read by a
  *             session, through a connector, and paraphrased - nothing a
@@ -39,20 +40,7 @@
  * reader already knows about; the masthead sentence stays about what is new.
  */
 
-import { localDate } from './time.js';
-
-/** How far ahead a Jot deadline reaches. Overdue is always in. */
-export const DUE_WITHIN_DAYS = 3;
-
-/**
- * How late a Jot card may be and still count as "soon".
- *
- * A card 7 days late is in; 8 is out. "More than a week" is the reader's own
- * rule, so the boundary is on the side of showing it: the eighth day is the first
- * one it vanishes. Past that it is no longer soon, it is a decision somebody keeps
- * not making, and Jot still holds it.
- */
-export const JOT_LATE_DAYS = 7;
+import { DUE_WITHIN_DAYS, daysUntil, localDate } from 'keel/commitments';
 
 /** How many days of calendar: today and tomorrow. */
 export const CALENDAR_DAYS = 2;
@@ -63,9 +51,6 @@ export const SLACK_LOOKBACK_DAYS = 7;
 /** Where an item can come from, in the order they win a tie. */
 /** @type {readonly ('jot' | 'calendar' | 'slack')[]} */
 export const DUE_SOURCES = ['jot', 'calendar', 'slack'];
-
-/** Jot's own statuses that mean the card is still a commitment. */
-const OPEN_STATUSES = ['open', 'in-progress', 'review'];
 
 /** Long enough for a sentence, short enough that a model cannot smuggle a message in. */
 const MAX_TEXT = 160;
@@ -93,14 +78,6 @@ const MAX_TEXT = 160;
 
 /** @typedef {{ state: 'ok', items: DueItem[] } | { state: 'unavailable', reason: string }} Candidates */
 
-/** @param {string} date `YYYY-MM-DD` */
-function dayNumber(date) {
-  const [year, month, day] = date.split('-').map(Number);
-  // UTC on purpose: a day count that crosses a daylight-saving change must not
-  // come out as 23 or 25 hours rounded the wrong way.
-  return Math.round(Date.UTC(year, month - 1, day) / 86400000);
-}
-
 /** @param {unknown} value */
 const isDate = (value) => {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -118,13 +95,6 @@ const isTime = (value) => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d
 const clean = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '');
 
 /**
- * Whole days from `today` to `due`. Negative when it has passed.
- *
- * @param {string} due @param {string} today both `YYYY-MM-DD`
- */
-export const daysUntil = (due, today) => dayNumber(due) - dayNumber(today);
-
-/**
  * The words for how far off it is.
  *
  * @param {string} due @param {string} today
@@ -138,53 +108,6 @@ export function dueLabel(due, today) {
     return 'Today';
   }
   return days === 1 ? 'Tomorrow' : `In ${days} days`;
-}
-
-/**
- * Pick the Jot cards that are up to a week overdue or due within the window.
- *
- * `review` counts as open. A card in review is finished work waiting for its
- * owner to check it, which is a promise still standing; only `done` ends one.
- *
- * @param {unknown} data The parsed `todos.json`.
- * @param {number} now
- * @param {number} [withinDays]
- * @returns {Candidates}
- */
-export function candidatesFromJot(data, now, withinDays = DUE_WITHIN_DAYS) {
-  const board = data !== null && typeof data === 'object' ? /** @type {any} */ (data) : null;
-  if (board === null || !Array.isArray(board.todos)) {
-    return { state: 'unavailable', reason: 'the Jot board did not have the shape it should' };
-  }
-  const categories = new Map(
-    (Array.isArray(board.categories) ? board.categories : []).map((/** @type {any} */ c) => [c?.id, String(c?.name ?? '')])
-  );
-  const today = localDate(now);
-
-  /** @type {DueItem[]} */
-  const items = [];
-  for (const todo of board.todos) {
-    if (!OPEN_STATUSES.includes(todo?.status) || typeof todo?.text !== 'string' || todo.text.trim() === '') {
-      continue;
-    }
-    if (typeof todo.deadline !== 'number' || !Number.isFinite(todo.deadline)) {
-      continue;
-    }
-    const day = localDate(todo.deadline);
-    const ahead = daysUntil(day, today);
-    if (ahead > withinDays || ahead < -JOT_LATE_DAYS) {
-      continue;
-    }
-    items.push({
-      id: `jot:${String(todo.id ?? todo.text)}`,
-      text: todo.text.trim(),
-      due: day,
-      source: 'jot',
-      anchor: categories.get(todo.categoryId) || undefined,
-      status: todo.status
-    });
-  }
-  return { state: 'ok', items };
 }
 
 /**
@@ -260,6 +183,25 @@ export function candidatesFromCalendar(raw, now) {
 }
 
 /**
+ * An id that is the same tomorrow.
+ *
+ * The paraphrase is written again every morning and rarely in the same words, so
+ * an id built from it is a new id each day. The message's own timestamp is the one
+ * stable thing about a promise. Two promises in one message share it, hence the
+ * number. Without a usable timestamp the words are all there is.
+ *
+ * @param {unknown} ts @param {string} words @param {Map<string, number>} perMessage
+ */
+function promiseId(ts, words, perMessage) {
+  if (typeof ts !== 'string' || !/^\d{10}\.\d{6}$/.test(ts)) {
+    return `slack:${words}`;
+  }
+  const nth = (perMessage.get(ts) ?? 0) + 1;
+  perMessage.set(ts, nth);
+  return nth === 1 ? `slack:${ts}` : `slack:${ts}#${nth}`;
+}
+
+/**
  * Pick the promises out of what the reach session read in Slack.
  *
  * What arrives is the session's own paraphrase and an anchor, never a message.
@@ -285,6 +227,8 @@ export function candidatesFromSlack(raw, now) {
 
   /** @type {Map<string, DueItem>} */
   const found = new Map();
+  /** @type {Map<string, number>} */
+  const perMessage = new Map();
   for (const promise of part.promises) {
     const text = clean(promise?.promise);
     if (text === '' || !isDate(promise?.promised)) {
@@ -297,7 +241,7 @@ export function candidatesFromSlack(raw, now) {
     const key = `${promise.promised}|${anchor ?? ''}|${text}`;
     if (!found.has(key)) {
       found.set(key, {
-        id: `slack:${key}`,
+        id: promiseId(promise.ts, key, perMessage),
         text,
         due: isDate(promise.by) ? promise.by : undefined,
         source: 'slack',
@@ -316,7 +260,7 @@ export function candidatesFromSlack(raw, now) {
  */
 function soonestFirst(items, today) {
   /** @param {DueItem} item */
-  const when = (item) => dayNumber(item.due ?? today);
+  const when = (item) => daysUntil(item.due ?? today, today);
   return [...items].sort(
     (a, b) =>
       when(a) - when(b) ||

@@ -145,7 +145,8 @@ assuming it is fine.
 **Brief renders, something else writes.** No scrapers, no scheduler, no network
 code in the app. If you are adding a fetch to `src/`, stop.
 
-`src/service/due.js` reads Jot's board for the "Due soon" section. That is a
+`src/service/due.js` reads Jot's board for the "Due soon" section, by the rule in
+`keel/commitments`. That is a
 local read after the judge, never a model's: the board stays off the wire.
 
 There is exactly one exception, and it is on the writing side:

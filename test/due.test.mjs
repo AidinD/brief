@@ -8,6 +8,7 @@ import { candidatesFromJot } from 'keel/commitments'
 
 import { LIMITS, clamp, emptyBrief, parseBrief } from '../src/domain/brief.js'
 import {
+  MAX_MESSAGE,
   assembleDueSoon,
   candidatesFromCalendar,
   candidatesFromSlack,
@@ -16,6 +17,7 @@ import {
   labelDueSoon,
   parseDueSoon
 } from '../src/domain/due.js'
+import { finishedCards, markFinished } from '../src/domain/alreadyDone.js'
 import { commitmentsFile, meetingsFromCalendar } from '../src/domain/commitments.js'
 import { MODELS } from '../src/domain/models.js'
 import { reachAssignment } from '../src/service/assignment.js'
@@ -277,13 +279,71 @@ test('never the largest model on a reading job', () => {
   assert.equal(/opus|fable/.test(MODELS.reach.id), false)
 })
 
+const TS = '1797840000.123456'
+const LINK = 'https://garden.slack.com/archives/C0AB12/p1797840000123456'
+/** A promise as the reach session reports it. @param {object} [changes] */
+const said = (changes = {}) => ({ promise: 'Try the build', anchor: '#team', promised: '2026-12-21', by: null, ts: TS, to: 'Sam', link: LINK, message: 'I will try the build', maybeDone: false, ...changes })
+/** @param {object} [changes] */
+const read = (changes) => items(candidatesFromSlack({ ok: true, promises: [said(changes)] }, NOW))[0]
+
+test('a link is kept only when it names the message the promise came from', () => {
+  assert.equal(read().link, LINK)
+  assert.equal(read({ link: `${LINK}?thread_ts=1797830000.000100&cid=C0AB12` }).link, `${LINK}?thread_ts=1797830000.000100&cid=C0AB12`)
+  for (const link of [null, 7, '', LINK.replace('3456', '3457'), LINK.replace('garden.slack.com', 'slack.com.example'), LINK.replace('https', 'http'), `${LINK}\n`, `${LINK} `, 'https://garden.slack.com/archives/C0AB12']) {
+    const one = read({ link })
+    assert.equal(one.link, undefined, String(link))
+    assert.equal(one.text, 'Try the build', 'and the promise itself is kept')
+  }
+  assert.equal(read({ ts: undefined }).link, undefined, 'nothing to check it against')
+})
+
+test('the message is capped, and only the file for other apps holds it', () => {
+  assert.equal(read({ message: 'one\r\n\n\n\ntwo' }).message, 'one\n\ntwo')
+  const long = read({ message: 'x'.repeat(5000) }).message ?? ''
+  assert.ok(long.length <= MAX_MESSAGE + 6 && long.endsWith('[...]'))
+
+  const slack = candidatesFromSlack({ ok: true, promises: [said({ message: 'Secret words', maybeDone: true })] }, NOW)
+  const forBrief = JSON.stringify(dueSoonForBrief(assembleDueSoon({ slack }, { now: NOW, limit: 5 })))
+  assert.equal(/Secret words|slack\.com|Sam/.test(forBrief), false)
+  assert.match(forBrief, /"maybeDone":"slack"/)
+  const file = JSON.parse(JSON.stringify(commitmentsFile({ now: NOW, meetings: { state: 'ok', meetings: [] }, slack })))
+  assert.deepEqual(file.slack.promises, [
+    { id: `slack:${TS}`, text: 'Try the build', promised: '2026-12-21', anchor: '#team', to: 'Sam', link: LINK, message: 'Secret words', maybeDone: 'slack' }
+  ])
+})
+
+test('a card finished since the promise marks it, and nothing is ever taken away', () => {
+  const day = (/** @type {number} */ d) => new Date(2026, 11, d, 12).getTime()
+  const done = (/** @type {string} */ text, /** @type {number} */ d) => ({ text, status: 'done', completedAt: day(d) })
+  const mark = (/** @type {string} */ promise, /** @type {unknown[]} */ todos) => {
+    const marked = items(markFinished(candidatesFromSlack({ ok: true, promises: [said({ promise })] }, NOW), finishedCards({ todos })))
+    assert.equal(marked.length, 1)
+    return marked[0].maybeDone
+  }
+  const promise = 'Publicera nya versionen av växthuset'
+  assert.equal(mark(promise, [done('Publicering: växthuset version 2', 22)]), 'jot')
+  assert.equal(mark(promise, [done('Publicering: växthuset version 2', 20)]), undefined, 'finished before it was promised')
+  assert.equal(mark(promise, [done('Måla växthuset', 22)]), undefined, 'one word in common')
+  assert.equal(mark(promise, [{ ...done('Publicering: växthuset version 2', 22), status: 'review' }]), undefined)
+  assert.equal(mark('Kolla det', [done('Kolla det', 22)]), undefined, 'no words that say anything')
+  assert.deepEqual(finishedCards(null), [])
+})
+
+test('the page is told of the mark, and an unknown one is dropped', () => {
+  const back = (/** @type {unknown} */ maybeDone) => parseDueSoon({ items: [{ text: 'x', promised: TODAY, source: 'slack', maybeDone }] })
+  const marks = [back('jot'), back('slack'), back('<b>'), back(undefined)].map((s) => (s.state === 'ok' ? s.items[0].maybeDone : 'unavailable'))
+  assert.deepEqual(marks, ['jot', 'slack', undefined, undefined])
+})
+
 test('the session is told to read only, to paraphrase, and never to quote a colleague', () => {
   const asked = reachAssignment({ now: NOW }).replace(/\s+/g, ' ')
   assert.match(asked, /may only read/i)
   assert.match(asked, /never quote anyone/i)
   assert.match(asked, /colleague/i)
   assert.match(asked, /from:<@THEIR_ID> after:2026-12-15/)
-  assert.match(asked, /if you cannot tell whether it is closed, treat it as open|When you cannot tell whether it is closed, treat it as OPEN/i)
+  assert.match(asked, /never leave one out on a guess/i)
+  assert.match(asked, /has to be about that same thing/i)
+  assert.match(asked, /never build or repair a link yourself/i)
   assert.match(asked, /2026-12-22T00:00:00/)
   assert.match(asked, /2026-12-24T00:00:00/)
 })

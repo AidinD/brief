@@ -130,7 +130,7 @@ function dueSoonSection(dueSoon) {
       (/** @type {any} */ item) => `
         <li class="due-item${item.overdue ? ' overdue' : ''}">
           <span class="due-when">${esc(item.label)}</span>
-          <span class="due-text">${esc(item.text)}</span>
+          <span class="due-text">${esc(item.text)}${item.maybeDone ? ` <span class="due-maybe">Maybe already done: ${item.maybeDone === 'jot' ? 'a finished Jot card looks like it' : 'something later in Slack points to it'}.</span>` : ''}</span>
           <span class="anchor">${esc([/** @type {any} */ (sourceName)[item.source], item.anchor].filter(Boolean).join(' · '))}</span>
         </li>`
     )

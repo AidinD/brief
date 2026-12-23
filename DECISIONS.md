@@ -3,6 +3,33 @@
 Newest first. Each entry: the date, what was decided, what else was considered,
 and why this won.
 
+## 2026-12-23 - A promise can be traced back, and says when it may be kept already
+
+**Why.** A promise shown in another app cannot be recognised by a paraphrase alone.
+Twelve words without the place or the message are too little, and there was nothing
+to open.
+
+**Decided.** Each promise in `commitments.json` also carries who it was to, the link
+to its message and that one message, capped at 600 characters. `brief.json` gets none
+of the three: it is kept as a record, the other file is replaced every run.
+
+**This moves a line drawn on 2026-12-22**, that no Slack message rests on disk. It is
+moved as little as answers the question: the reader's own message only, never a
+colleague's, one per promise.
+
+**A link is copied or missing.** The session is a model, so code believes a link only
+when its digits are the timestamp of the same message.
+
+**Three answers instead of two to "is it done".** Clearly kept is left out and counted
+in the log. Pointing that way is kept with a mark. Otherwise open. The session now
+reads what came after, others' replies too, when the reader's own messages do not
+settle it. A general "everything is done" is a mark and not proof: the later message has
+to be about the same thing. Finished Jot cards are compared by code, by words in common, and can only
+mark: the board is still never shown to a model.
+
+**Rejected.** Leaving out what looks finished on the board: words in common are a
+hint, and a promise dropped wrongly is one nobody is told about.
+
 ## 2026-12-22 (last) - The reading behind "Due soon" is left for other apps, and the Jot rule moves to keel
 
 **Decided.** The morning run also writes `commitments.json`: the times that are taken

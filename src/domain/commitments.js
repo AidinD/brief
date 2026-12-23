@@ -8,7 +8,10 @@
  *
  * It holds as little as answers the question. Meetings are start and end, with no
  * title and no calendar, because knowing that a time is taken is all anyone needs.
- * Promises are the same clipped paraphrases `brief.json` carries.
+ * Promises are the paraphrases `brief.json` carries, and what is needed to go back
+ * to where each was made: the link, who it was to, and that one message, capped.
+ * The message is here because a paraphrase alone was not enough to recognise a
+ * promise by, and the file is replaced at every run.
  *
  * The task board is not in here on purpose: it is a local file, and the rule for it
  * is `keel/commitments`, so a reader applies it live instead of trusting a copy
@@ -78,7 +81,7 @@ export function commitmentsFile({ now, meetings, slack }) {
     calendar: meetings.state === 'ok' ? { status: 'read', meetings: meetings.meetings } : failed(meetings.reason),
     slack:
       slack.state === 'ok'
-        ? { status: 'read', promises: slack.items.map(({ id, text, due, promised, anchor }) => ({ id, text, due, promised, anchor })) }
+        ? { status: 'read', promises: slack.items.map(({ id, text, due, promised, anchor, to, link, message, maybeDone }) => ({ id, text, due, promised, anchor, to, link, message, maybeDone })) }
         : failed(slack.reason)
   };
 }

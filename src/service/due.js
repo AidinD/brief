@@ -13,8 +13,8 @@
  * It answers by printing one JSON object, which this module reads from the
  * session's output. That is deliberate - a session allowed to write a file is a
  * session whose Slack paraphrases land on disk, and nothing it read in Slack
- * should exist anywhere but `brief.json` and `commitments.json`, in the reader's own words for their own
- * promise, with a channel or person as the anchor.
+ * should exist anywhere but `brief.json` and `commitments.json`: a paraphrase of the
+ * reader's own promise in both, and in the second also the one message it was made in.
  *
  * Both connector tools are deferred, so the session also needs `ToolSearch` to
  * load their schemas. Without it the session finds neither and says so, which is
@@ -33,8 +33,9 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJotCandidates } from 'keel/commitments';
-import { stripBom, writeJsonAtomicSync } from 'keel/storage';
+import { readJsonFile, stripBom, writeJsonAtomicSync } from 'keel/storage';
 
+import { finishedCards, markFinished } from '../domain/alreadyDone.js';
 import { LIMITS } from '../domain/brief.js';
 import { commitmentsFile, meetingsFromCalendar } from '../domain/commitments.js';
 import {
@@ -127,7 +128,7 @@ export async function readReachCandidates({ repoDir, now, report, signal }) {
   if (!answer.ok) {
     return nothingRead(answer.reason);
   }
-  const read = answer.answer?.slack?.read;
+  const { read, closed } = answer.answer?.slack ?? {};
   const model = typeof answer.answer?.model === 'string' ? answer.answer.model.trim() : '';
   const calendar = candidatesFromCalendar(answer.answer?.calendar, now);
   const slack = candidatesFromSlack(answer.answer?.slack, now);
@@ -138,10 +139,15 @@ export async function readReachCandidates({ repoDir, now, report, signal }) {
   report(
     'reach',
     `${typeof read === 'number' ? `read ${read} of your Slack messages` : 'did not say how many Slack messages it read'}; ` +
-      `${slack.state === 'ok' ? `${slack.items.length} open promises` : 'Slack unreadable'}; ` +
+      `${slack.state === 'ok' ? `${slack.items.length} open promises, ${typeof closed === 'number' ? closed : 'an unknown number'} left out as kept` : 'Slack unreadable'}; ` +
       `${calendar.state === 'ok' ? `${calendar.items.length} events ahead` : 'calendar unreadable'}`
   );
   return { calendar, slack, meetings, ran: model === '' ? undefined : model };
+}
+
+/** The whole board, for its finished cards, or null. What is wrong with it is `readJotCandidates`' to say. @param {string} jotDir */
+function readBoard(jotDir) {
+  return readJsonFile(join(jotDir, 'todos.json'), { fallback: null }).value;
 }
 
 /**
@@ -162,7 +168,8 @@ export async function gatherDueSoon({ jotDir, repoDir, now, report, reach = true
   if (!reach) {
     return { dueSoon: assembleDueSoon({ jot }, { now, limit: LIMITS.dueSoon }), commitments: null };
   }
-  const { calendar, slack, meetings, ran } = await readReachCandidates({ repoDir, now, report, signal });
+  const { calendar, slack: said, meetings, ran } = await readReachCandidates({ repoDir, now, report, signal });
+  const slack = markFinished(said, finishedCards(readBoard(jotDir)));
   return {
     dueSoon: assembleDueSoon({ jot, calendar, slack }, { now, limit: LIMITS.dueSoon, ran }),
     commitments: commitmentsFile({ now, meetings, slack })

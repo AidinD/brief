@@ -231,7 +231,8 @@ section into `brief.json`. Whatever a generator put there is replaced.
 Jot is read by code, from `todos.json` in `JOT_DATA_DIR`, read-only. The calendar
 and Slack are read by a third headless session that holds read tools only, by
 their full names, and answers by printing JSON rather than writing a file - so
-nothing it read in Slack exists anywhere but here and in `commitments.json` below. No model ever sees the Jot
+nothing it read in Slack exists anywhere but here and in `commitments.json` below,
+which alone holds the message itself. No model ever sees the Jot
 board.
 
 | Field | Notes |
@@ -242,6 +243,7 @@ board.
 | `items[].time` | `HH:MM` local, for a calendar event that has a time. |
 | `items[].promised` | `YYYY-MM-DD` the promise was made. Required for Slack. |
 | `items[].anchor` | The Jot category, the calendar's name, or where in Slack: `#channel`, `DM with <first name>`, `Group chat`. |
+| `items[].maybeDone` | Something suggests a Slack promise is done already: `slack` for something later in the same place, `jot` for a finished card with much the same words. Absent when nothing does. A mark and never a reason to leave it out. |
 | `items[].status` | A Jot card's status: `open`, `in-progress` or `review`. `done` never appears. |
 | `more` | How many did not fit under the cap of five. The window says "+N more". |
 | `withinDays` | How far ahead a Jot deadline reached. 3 today. |
@@ -257,9 +259,15 @@ calendar and Slack entirely - the order stays soonest-first and only who is on
 the list changes.
 
 A Slack promise is the reader's own message committing themselves to something
-("jag kollar", "I'll get back to you"), from the last seven days, with no later
-message of theirs in the same place that delivers or answers it. When the session
-cannot tell, it counts as open: a line too many beats a miss.
+("jag kollar", "I'll get back to you"), from the last seven days, that nothing later
+in the same channel, thread or DM clearly delivers, answers or confirms. When
+something only points that way it stays and is marked `maybeDone`; when nothing does
+it is open. A line too many beats a miss, and `morning.log` says how many were left
+out as kept.
+
+The session never sees the board, so the cards are compared here, by code: a card
+finished on or after the day of the promise, with at least two telling words and half
+of the promise's in common, marks it.
 
 When every source failed the run writes `{ "unavailable": "why" }`, and a brief
 with no `dueSoon` at all shows the same. The words ("Overdue 2 days", "Tomorrow
@@ -294,7 +302,20 @@ calendar and Slack. Pip reads it.
 | `readAt` | Epoch milliseconds. Nothing after it is known: a meeting booked at noon is not here. |
 | `calendar.status`, `slack.status` | `read` or `failed`, each on its own. `failed` carries `reason` and nothing else. An empty list is a real answer and `failed` is not one. |
 | `calendar.meetings` | Every timed event today and tomorrow, as epoch milliseconds. No title and no calendar name. Untitled and finished events are in; all-day and free ones are not. One event that cannot be placed makes the calendar `failed`. |
-| `slack.promises` | Every open promise, before the cut to five: `id`, `text`, `promised`, and `due` and `anchor` when there is one. The same clipped paraphrases as `dueSoon`, nothing more. |
+| `slack.promises` | Every promise not known to be kept, before the cut to five: `id`, `text`, `promised`, and the fields below when there is something to say. |
+| `promises[].due`, `.anchor`, `.maybeDone` | As in `dueSoon`. |
+| `promises[].to` | First name of whoever it was promised to. |
+| `promises[].link` | The message in Slack, copied from the tool and never built. Left out unless its digits are the message's own timestamp, so absent means there is none to open. |
+| `promises[].message` | The one message the promise was made in, as its author, the reader, wrote it. At most 600 characters, then ` [...]`. |
+
+**This file holds the text of Slack messages.** Only the reader's own, only the one a
+promise came from, capped, and nowhere else: not in `brief.json`, not in the log. The
+file is replaced whole at every run, so no message outlives the next one. It sits in
+the data directory, which may be a synced folder.
+
+The four fields `to`, `link`, `message` and `maybeDone` came later than the rest.
+The version is still 1: a file without them is a file where they are not known, and a
+reader from before them ignores them.
 
 The `id` of a promise is built on its message's timestamp when the session gave
 one, so it is the same tomorrow although the paraphrase is not. The Jot board is

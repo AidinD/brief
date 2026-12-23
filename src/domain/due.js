@@ -11,7 +11,8 @@
  *   Calendar  events today and tomorrow. Read by a session, through a connector.
  *   Slack     things you said you would do and have not visibly done. Read by a
  *             session, through a connector, and paraphrased - nothing a
- *             colleague wrote is ever quoted.
+ *             colleague wrote is ever quoted. `alreadyDone.js` marks the ones
+ *             the board suggests are finished.
  *
  * All three arrive here as *candidates* and are merged into one list: soonest
  * first, at most `limit`, the rest only counted. A brief has a bottom, and a
@@ -55,6 +56,12 @@ export const DUE_SOURCES = ['jot', 'calendar', 'slack'];
 /** Long enough for a sentence, short enough that a model cannot smuggle a message in. */
 const MAX_TEXT = 160;
 
+/** The one message a promise was made in, which only `commitments.json` carries. */
+export const MAX_MESSAGE = 600;
+
+/** A permalink as Slack gives it. The 16 digits are the message's own timestamp. */
+const SLACK_LINK = /^https:\/\/[a-z0-9-]+(?:\.enterprise)?\.slack\.com\/archives\/[A-Z0-9]+\/p(\d{16})(?:\?[A-Za-z0-9_.=&-]+)?$/;
+
 /**
  * @typedef {object} DueItem
  * @property {string} id Stable, so a card that stays due is the same line twice.
@@ -65,6 +72,10 @@ const MAX_TEXT = 160;
  * @property {string} [anchor] The Jot category, the calendar, the channel or person.
  * @property {string} [status] The card's own status, for a Jot item.
  * @property {string} [promised] `YYYY-MM-DD` the promise was made, for a Slack item.
+ * @property {string} [to] Who it was promised to, for a Slack item.
+ * @property {string} [link] The message in Slack. Absent when the session did not see a usable one.
+ * @property {string} [message] The reader's own message, for a Slack item. Never in `brief.json`.
+ * @property {'slack' | 'jot'} [maybeDone] Where something suggests it is done already. Absent when nothing does.
  * @property {string} [label] How far off it is in words. Derived on read, never stored.
  * @property {boolean} [overdue] Derived on read, never stored.
  */
@@ -202,11 +213,31 @@ function promiseId(ts, words, perMessage) {
 }
 
 /**
+ * The link to a promise's message, or nothing.
+ *
+ * The session is told to copy it and is a model, so it is only believed when it
+ * names the very message the promise came from. A missing link is said as missing;
+ * a wrong one opens somebody else's conversation.
+ *
+ * @param {unknown} link @param {unknown} ts
+ */
+function linkToMessage(link, ts) {
+  const digits = typeof link === 'string' ? SLACK_LINK.exec(link)?.[1] : undefined;
+  return digits !== undefined && typeof ts === 'string' && digits === ts.replace('.', '') ? /** @type {string} */ (link) : undefined;
+}
+
+/** A message with its line breaks, cut at the cap with a mark that says so. @param {unknown} value */
+function messageText(value) {
+  const text = typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim() : '';
+  return text.length > MAX_MESSAGE ? `${text.slice(0, MAX_MESSAGE).trimEnd()} [...]` : text || undefined;
+}
+
+/**
  * Pick the promises out of what the reach session read in Slack.
  *
- * What arrives is the session's own paraphrase and an anchor, never a message.
- * The length is clipped here because a paraphrase that runs to a paragraph is a
- * quotation by another name.
+ * What arrives is the session's own paraphrase and, apart from it, the one message
+ * of the reader's it was made in. The paraphrase is clipped because one that runs
+ * to a paragraph is a quotation by another name.
  *
  * @param {unknown} raw The `slack` part of the session's answer.
  * @param {number} now
@@ -246,7 +277,11 @@ export function candidatesFromSlack(raw, now) {
         due: isDate(promise.by) ? promise.by : undefined,
         source: 'slack',
         anchor,
-        promised: promise.promised
+        promised: promise.promised,
+        to: clean(promise.to) || undefined,
+        link: linkToMessage(promise.link, promise.ts),
+        message: messageText(promise.message),
+        maybeDone: promise.maybeDone === true ? 'slack' : undefined
       });
     }
   }
@@ -341,13 +376,17 @@ export function assembleDueSoon(parts, { now, limit, withinDays = DUE_WITHIN_DAY
 /**
  * What the morning run writes into `brief.json`.
  *
+ * Without the message, the link and the name: the page has no use for them, and
+ * the brief is kept as a record while `commitments.json` is overwritten daily.
+ *
  * @param {DueSoon} dueSoon
  */
 export function dueSoonForBrief(dueSoon) {
   if (dueSoon.state !== 'ok') {
     return { unavailable: dueSoon.reason };
   }
-  return { items: dueSoon.items, more: dueSoon.more, withinDays: dueSoon.withinDays, gaps: dueSoon.gaps, ran: dueSoon.ran };
+  const items = dueSoon.items.map(({ to, link, message, ...shown }) => shown);
+  return { items, more: dueSoon.more, withinDays: dueSoon.withinDays, gaps: dueSoon.gaps, ran: dueSoon.ran };
 }
 
 /**
@@ -431,7 +470,8 @@ export function parseDueSoon(raw) {
       source,
       anchor: typeof item.anchor === 'string' && item.anchor.trim() !== '' ? item.anchor.trim() : undefined,
       status: typeof item.status === 'string' && item.status !== '' ? item.status : undefined,
-      promised: item.promised
+      promised: item.promised,
+      maybeDone: item.maybeDone === 'slack' || item.maybeDone === 'jot' ? item.maybeDone : undefined
     });
   }
 
